@@ -46,9 +46,9 @@ Note: Fund the keys the day before (one faucet claim to the principal). If the R
 
 ## 3:45 to 4:10 · CI, the keyless re-check, and the local run (SIMULATED)
 
-[GitHub Actions: https://github.com/sjgant80-hub/kar-paid-on-proof/actions/runs/48080973554, scrolled to the mutation lines; then a terminal: `node tools/verify-run.mjs` (its MATCH lines and total), then `node flow.mjs --network local`. Caption for the whole terminal part: "SIMULATED · local EVM, not the testnet".]
+[GitHub Actions: https://github.com/sjgant80-hub/kar-paid-on-proof/actions/runs/48095044441, scrolled to the mutation lines; then a terminal: `node tools/verify-run.mjs` (its MATCH lines and total), then `node flow.mjs --network local`. Caption for the whole terminal part: "SIMULATED · local EVM, not the testnet".]
 
-"CI runs every test and the mutation gate on every push: 384 mutants, all killed. This re-checks the whole recorded run against Aevum with no keys: 79 checks. And this terminal is SIMULATED: a local EVM, not the testnet."
+"CI runs every test and the mutation gate on every push: 413 mutants, all killed. This re-checks the whole recorded run against Aevum with no keys: 79 checks. And this terminal is SIMULATED: a local EVM, not the testnet."
 
 ## 4:10 to 4:38 · The limits
 

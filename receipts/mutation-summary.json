@@ -1,19 +1,19 @@
 {
- "text": "CI run 48080973554 (commit 050aa8c): FulfilmentGate 42/42 + 55/55 · AgentAccount 18/18 + 36/36 · AgentIdentityRegistry 23/23 + 33/33 · ValidationRegistry 16/16 + 17/17 · Fallmarket 13/13 + 19/19 · verify 55/55 · reader 6/6 · policy 14/14 · cost 6/6 · decode 21/21 · client 10/10 (contracts: witness + Solidity operators). 384 mutants, all killed, none baselined; every fuzzed kernel (5) never throws. CLEAN.",
+ "text": "CI run 48095044441 (commit 8d19253): FulfilmentGate 42/42 + 57/57 · AgentAccount 19/19 + 36/36 · AgentIdentityRegistry 23/23 + 33/33 · ValidationRegistry 16/16 + 17/17 · Fallmarket 13/13 + 19/19 · verify 65/65 · reader 7/7 · policy 14/14 · cost 6/6 · decode 21/21 · client 12/12 · recover-escrow 13/13 (contracts: witness + Solidity operators). 413 mutants, all killed, none baselined; every fuzzed kernel (5) never throws. CLEAN.",
  "clean": true,
- "run": "https://github.com/sjgant80-hub/kar-paid-on-proof/actions/runs/48080973554",
- "runId": "48080973554",
- "commit": "050aa8c7346f291b036e453505a3e8800633aafa",
- "mutants": 384,
- "killed": 384,
+ "run": "https://github.com/sjgant80-hub/kar-paid-on-proof/actions/runs/48095044441",
+ "runId": "48095044441",
+ "commit": "8d19253c82d696ee8ad997a75c13195d762f9c3e",
+ "mutants": 413,
+ "killed": 413,
  "baselined": 0,
  "files": {
   "contracts/FulfilmentGate.sol": {
    "witness": "42/42",
-   "solidity": "55/55"
+   "solidity": "57/57"
   },
   "contracts/AgentAccount.sol": {
-   "witness": "18/18",
+   "witness": "19/19",
    "solidity": "36/36"
   },
   "contracts/AgentIdentityRegistry.sol": {
@@ -29,11 +29,11 @@
    "solidity": "19/19"
   },
   "sdk/verify.mjs": {
-   "witness": "55/55",
+   "witness": "65/65",
    "fuzz": "never throws"
   },
   "sdk/reader.mjs": {
-   "witness": "6/6",
+   "witness": "7/7",
    "fuzz": "never throws"
   },
   "sdk/policy.mjs": {
@@ -49,9 +49,12 @@
    "fuzz": "never throws"
   },
   "sdk/client.mjs": {
-   "witness": "10/10"
+   "witness": "12/12"
+  },
+  "lib/recover-escrow.mjs": {
+   "witness": "13/13"
   }
  },
  "recordCommit": "bf64ed489291bbef4b6f70de06fb16fe1494e21c",
- "contractsMatchRecord": true
+ "contractsMatchRecord": false
 }
