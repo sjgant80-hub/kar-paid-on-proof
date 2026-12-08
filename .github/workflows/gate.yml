@@ -41,6 +41,8 @@ jobs:
           - sdk/reader.mjs
           - sdk/policy.mjs
           - sdk/cost.mjs
+          - sdk/decode.mjs
+          - sdk/client.mjs
           - contracts/FulfilmentGate.sol
           - contracts/AgentAccount.sol
           - contracts/AgentIdentityRegistry.sol

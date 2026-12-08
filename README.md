@@ -159,10 +159,14 @@ flowchart LR
 | Chains | `lib/chain-local.mjs`, `lib/chain-rpc.mjs` | in-process Shanghai EVM; Aevum over HTTPS with legacy transactions |
 | Re-check | `tools/verify-run.mjs` | read-only: the recorded run against the chain, no keys |
 
-The **Sovereign Agent Payments SDK** is `sdk/`: the three kernels plus hashes that match the contracts byte for byte,
-EIP-712 types for the session key and the ERC-8004 wallet binding, the ERC-8004 registration file, and the Aevum
-network config. Install from this repo: `npm i github:sjgant80-hub/kar-paid-on-proof`, then
-`import { verifyDeliverable, sessionActionTypedData } from 'kar-paid-on-proof'`.
+The **Sovereign Agent Payments SDK** is `sdk/`: a client for the five contracts (`sdk/client.mjs`: register an agent,
+bind its wallet, grant and revoke a session key, set trusted validators, relay a signed session action, open, submit,
+validate, release and refund a job, each returning the transaction hash and the decoded event, and every refusal as a
+plain error naming the contract's own reason), the three kernels, hashes that match the contracts byte for byte,
+EIP-712 types for the session key and the ERC-8004 wallet binding, the ERC-8004 registration file, and the Aevum network
+config. Install from this repo: `npm i github:sjgant80-hub/kar-paid-on-proof`, then
+`import { connectAevum } from 'kar-paid-on-proof/client'`. The quick start, the API and the limits are in
+[`sdk/README.md`](sdk/README.md).
 
 ## Proof
 

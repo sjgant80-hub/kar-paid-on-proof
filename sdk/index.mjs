@@ -1,10 +1,11 @@
 // Sovereign Agent Payments SDK — the open-source surface of the Kar trust layer.
 //
 // Pure kernels (no deps):  verify.mjs (DocDec verifier rule), reader.mjs (copy-only worker),
-//                          policy.mjs (session-key wall preview + injection screen)
+//                          policy.mjs (session-key wall preview + injection screen), cost.mjs (staff time)
 // Chain glue (viem):       hashes that match the contracts byte for byte, EIP-712 typed data for the
 //                          session key and the ERC-8004 agent wallet, the ERC-8004 registration file,
 //                          and the Aevum testnet network config.
+// The contracts as calls:  client.mjs ('kar-paid-on-proof/client'), over either chain adapter.
 
 import { keccak256, encodeAbiParameters, stringToBytes, stringToHex, toHex } from 'viem';
 import { TAG } from './verify.mjs';
@@ -12,6 +13,7 @@ import { TAG } from './verify.mjs';
 export * from './verify.mjs';
 export * from './reader.mjs';
 export * from './policy.mjs';
+export * from './cost.mjs';
 
 export const AEVUM = {
   id: 44005,

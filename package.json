@@ -13,15 +13,32 @@
   "engines": {
     "node": ">=22"
   },
+  "files": [
+    "sdk/",
+    "lib/chain-rpc.mjs",
+    "lib/chain-local.mjs",
+    "artifacts/",
+    "contracts/",
+    "LICENSE",
+    "NOTICE.md",
+    "README.md",
+    "sdk/README.md"
+  ],
   "exports": {
     ".": "./sdk/index.mjs",
+    "./client": "./sdk/client.mjs",
+    "./cost": "./sdk/cost.mjs",
+    "./decode": "./sdk/decode.mjs",
     "./verify": "./sdk/verify.mjs",
     "./reader": "./sdk/reader.mjs",
     "./policy": "./sdk/policy.mjs",
-    "./artifacts/*": "./artifacts/*"
+    "./rpc": "./lib/chain-rpc.mjs",
+    "./local": "./lib/chain-local.mjs",
+    "./artifacts/*": "./artifacts/*",
+    "./package.json": "./package.json"
   },
   "scripts": {
-    "build": "node tools/compile.mjs",
+    "compile": "node tools/compile.mjs",
     "test": "node --test --test-concurrency=1 \"test/*.test.mjs\"",
     "flow:local": "node flow.mjs --network local",
     "flow:aevum": "node flow.mjs --network aevum",
@@ -29,12 +46,14 @@
     "verify": "node tools/verify-run.mjs"
   },
   "dependencies": {
+    "viem": "2.21.54"
+  },
+  "optionalDependencies": {
     "@ethereumjs/block": "5.3.0",
     "@ethereumjs/common": "4.4.0",
     "@ethereumjs/tx": "5.4.0",
     "@ethereumjs/util": "9.1.0",
-    "@ethereumjs/vm": "8.1.1",
-    "viem": "2.21.54"
+    "@ethereumjs/vm": "8.1.1"
   },
   "devDependencies": {
     "buffer": "6.0.3",

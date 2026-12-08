@@ -65,7 +65,7 @@ test('the committed artifacts are exactly what the current sources compile to (n
   const fresh = await compileAll();
   for (const name of DEPLOYABLE) {
     const committed = JSON.parse(readFileSync(new URL(`../artifacts/${name}.json`, import.meta.url), 'utf8'));
-    assert.equal(committed.bytecode, fresh[name].bytecode, `${name} artifact is stale: run npm run build`);
+    assert.equal(committed.bytecode, fresh[name].bytecode, `${name} artifact is stale: run npm run compile`);
     assert.equal(committed.settings.evmVersion, 'shanghai');
   }
 });
