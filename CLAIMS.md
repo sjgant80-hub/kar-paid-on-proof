@@ -5,7 +5,9 @@ What git proves: the claims table below, P1 to P12, was committed in the reposit
 That commit also held the code and the first local results, so git does not prove the claims were written before any
 test ran; it proves they were fixed before the testnet run and never moved to fit a result. P12 stayed PENDING until
 the testnet run. Each claim names the check that decides it. A claim that fails stays on this page, marked FAILED.
-Results are filled in from real runs only, by `tools/aevum-go.mjs` from the chain's own receipts.
+Results are filled in from real runs only, by tools, never by hand: the testnet rows by `tools/aevum-go.mjs` from the
+chain's own receipts, the local rows from `runs/local.json`, and P11 from the CI mutation receipts
+(`tools/gate-summary.mjs`); a test fails if a filled block differs from what the tools write.
 
 | # | Claim | Decided by | Pass bar |
 |---|---|---|---|
@@ -31,23 +33,23 @@ failures) are on the DocDec demo page and are not re-claimed here.
 
 Filled in from real runs only.
 
-**Local Shanghai EVM, 19 Nov 2026** (`node flow.mjs --network local`, `runs/local.json`; the same run passes in CI and
-in the page's in-browser EVM): 32 transactions, 4 refused on-chain as designed, 23/23 checks.
+<!--LOCAL-RESULTS-->
+**Local Shanghai EVM, 8 Dec 2026** (SIMULATED: `node flow.mjs --network local`, `runs/local.json`, commit 050aa8c; the same run passes in CI and in the page's in-browser EVM): 40 transactions, 6 refused on-chain as designed, 42/42 checks. Later injection tries, beyond P2 and P3 and not pre-registered claims, are refused too: `ValidatorNotTrusted(0x7CfE7d897564259A68f0d952bd3972FCf754F990)`, `WorkerNotTrusted(4)`.
 
 | # | Result |
 |---|---|
-| P1 | PASS (local): `JobOpened`, escrow 1.00 |
-| P2 | PASS (local): reverted `RecipientNotAllowed(0xBAD…BaD0)`, attacker 0.00 |
+| P1 | PASS (local): `JobOpened`, the escrow moved into the gate |
+| P2 | PASS (local): reverted `RecipientNotAllowed(0xBAD000000000000000000000000000000000BaD0)`, attacker 0.00 |
 | P3 | PASS (local): reverted `OverCap(1000000, 10000000000)` |
-| P4 | PASS (local): verifier 100/100, `Released`, worker +1.00 |
+| P4 | PASS (local): verifier signed PASS, `Released`, worker +1.00 |
 | P5 | PASS (local): release reverted `NotValidated(0)`, `Refunded` reason `failed-validation` |
-| P6 | PASS: `test/gate.test.mjs` "a reworded answer is refused on-chain even if a verifier wrongly signed PASS" → `NotVerbatim` |
+| P6 | PASS: `test/gate.test.mjs` "a reworded answer is refused on-chain even if a verifier wrongly signed PASS" → `NotVerbatim` (`npm test`) |
 | P7 | PASS (local): `Delisted` reason `failed-validations` (record 2 verdicts, average 50) |
 | P8 | PASS (local): reverted `SessionNotActive` |
-| P9 | PASS (local): gate 0.00, attacker 0.00, worker 1.00, agent account 1.00 |
-| P10 | PASS (local): preview == chain on all 5 session actions in the run (2 accepted, 3 refused) |
-| P11 | PASS on GitHub's runner, [CI run 44444888810](https://github.com/sjgant80-hub/kar-paid-on-proof/actions/runs/44444888810) (commit 98cdbe8): witness v0.7 + the Solidity operators: FulfilmentGate 44/44 + 45/45, AgentAccount 17/17 + 35/35, AgentIdentityRegistry 23/23 + 33/33, ValidationRegistry 16/16 + 17/17, Fallmarket 13/13 + 19/19; kernels verify 49/49, reader 9/9, policy 14/14, cost 6/6; every kernel never throws under fuzz. 340 mutants, all killed, none baselined. What the gate caught on the way, fixed in code rather than baselined: two equivalent loop-bound mutants (verify, reader) and one reader guard left dead by the loop rewrite (two dead guards in policy were removed by inspection before the first run); a return-value check in `FulfilmentGate._pull` that was dead behind its balance-delta check (removed); and one real test gap: an open job refunded on a verdict for a deliverable nobody submitted (test added; the guard was right). |
-| P12 | <!--P12-->PASS on QDay Aevum testnet, 8 Dec 2026 (`runs/aevum.json`, commit bf64ed4): 33 transactions, 5 refused on-chain as designed, 32/32 checks; every hash re-read from Aevum's own receipts: 33/33 match on status and block; contract addresses predicted before the run from the deployer's nonce: 5/5 matched; injection refused [0xf20b1cd5…](https://explorer-test.qday.info/tx/0xf20b1cd57a4e6a97fbd3538f896f88dbc0bc1f21a3737991fecb19bc4803ba54) `RecipientNotAllowed`, [0x59c975ff…](https://explorer-test.qday.info/tx/0x59c975ff801fb57536190387a66b020530e90e4203c4091e4bad4009657e358c) `OverCap`, [0x909bce7f…](https://explorer-test.qday.info/tx/0x909bce7f31a57dcf7d56f68aae97138996de951433fded86c61871a72250560c) `ValidatorNotTrusted`; release on proof [0x7507668f…](https://explorer-test.qday.info/tx/0x7507668f01704ca0b2edd3d1a6482f9dde7b925d5a2e15c5dd5d85d31d0e042b); release without a PASS refused [0xc1310878…](https://explorer-test.qday.info/tx/0xc131087860f0bbf0464380d4d71060f3c3345e8a51f46d40dca1d6776653a6c2) `NotValidated`; refund on FAIL [0x78fe5270…](https://explorer-test.qday.info/tx/0x78fe5270c97a009b6eaee569d7aa7a67086173ffb6ad45c9175c1d1e7c67c726); revoked key refused [0x1d18ab42…](https://explorer-test.qday.info/tx/0x1d18ab4243178cd8b840e857e9cc03ec943ffb276c5ba965664fe87fca591fc5).<!--/P12--> |
+| P9 | PASS (local): gate 0.00, attacker 0.00, worker +1.00, agent account 1.00 |
+| P10 | PASS (local): preview == chain on 7 of 7 session actions in the run (2 accepted, 5 refused) <!--/LOCAL-RESULTS--> |
+| P11 | <!--P11-->PASS on GitHub's runner: CI run 48080973554 (commit 050aa8c): FulfilmentGate 42/42 + 55/55 · AgentAccount 18/18 + 36/36 · AgentIdentityRegistry 23/23 + 33/33 · ValidationRegistry 16/16 + 17/17 · Fallmarket 13/13 + 19/19 · verify 55/55 · reader 6/6 · policy 14/14 · cost 6/6 · decode 21/21 · client 10/10 (contracts: witness + Solidity operators). 384 mutants, all killed, none baselined; every fuzzed kernel (5) never throws. CLEAN. Run: https://github.com/sjgant80-hub/kar-paid-on-proof/actions/runs/48080973554. The contracts it tested are the ones the recorded run deployed: contracts/ is unchanged from commit bf64ed4 (the run) to 050aa8c (this CI run).<!--/P11--> What the gate caught on the way to its first green run (19 Nov), fixed in code rather than baselined: two equivalent loop-bound mutants (verify, reader) and one reader guard left dead by the loop rewrite (two dead guards in policy were removed by inspection before the first run); a return-value check in `FulfilmentGate._pull` that was dead behind its balance-delta check (removed); and one real test gap: an open job refunded on a verdict for a deliverable nobody submitted (test added; the guard was right). |
+| P12 | <!--P12-->PASS on QDay Aevum testnet, 8 Dec 2026 (`runs/aevum.json`, commit bf64ed4): 33 transactions, 5 refused on-chain as designed, 32/32 checks; every hash re-read from Aevum's own receipts: 33/33 match on status and block; P9 on the testnet: gate 0.00, attacker 0.00, agent account 1.00, worker +1.00 (from 1.00 to 2.00: the wallet held 1.00 before this run, from an earlier run); injection refused [0xf20b1cd5…](https://explorer-test.qday.info/tx/0xf20b1cd57a4e6a97fbd3538f896f88dbc0bc1f21a3737991fecb19bc4803ba54) `RecipientNotAllowed`, [0x59c975ff…](https://explorer-test.qday.info/tx/0x59c975ff801fb57536190387a66b020530e90e4203c4091e4bad4009657e358c) `OverCap`, [0x909bce7f…](https://explorer-test.qday.info/tx/0x909bce7f31a57dcf7d56f68aae97138996de951433fded86c61871a72250560c) `ValidatorNotTrusted`; release on proof [0x7507668f…](https://explorer-test.qday.info/tx/0x7507668f01704ca0b2edd3d1a6482f9dde7b925d5a2e15c5dd5d85d31d0e042b); release without a PASS refused [0xc1310878…](https://explorer-test.qday.info/tx/0xc131087860f0bbf0464380d4d71060f3c3345e8a51f46d40dca1d6776653a6c2) `NotValidated`; refund on FAIL [0x78fe5270…](https://explorer-test.qday.info/tx/0x78fe5270c97a009b6eaee569d7aa7a67086173ffb6ad45c9175c1d1e7c67c726); revoked key refused [0x1d18ab42…](https://explorer-test.qday.info/tx/0x1d18ab4243178cd8b840e857e9cc03ec943ffb276c5ba965664fe87fca591fc5).<!--/P12--> |
 
 <!--AEVUM-RESULTS-->
 **QDay Aevum testnet, 8 Dec 2026** (`node flow.mjs --network aevum`, [`runs/aevum.json`](runs/aevum.json), re-read from the chain in [`receipts/aevum-verify.json`](receipts/aevum-verify.json)):

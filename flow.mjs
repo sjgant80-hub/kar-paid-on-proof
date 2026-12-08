@@ -64,7 +64,10 @@ try {
   try {
     commit = execSync('git rev-parse HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
   } catch {}
-  const trail = await runFlow(chain, { keys, art, job, token, log: (l) => console.log(l) });
+  // a local run is a simulation: every line it prints says so, so no frame of it can pass for the testnet
+  const tag = net === 'local' ? 'SIMULATED · ' : '';
+  if (tag) console.log('SIMULATED · local in-process EVM with mock tUSD8 and public test keys: NOT the Aevum testnet, nothing here is on-chain');
+  const trail = await runFlow(chain, { keys, art, job, token, log: (l) => console.log(tag + l) });
   trail.commit = commit;
   trail.explorer = chain.explorer;
   mkdirSync('runs', { recursive: true });
@@ -76,8 +79,8 @@ try {
   idx[net] = true;
   writeFileSync(idxPath, JSON.stringify(idx) + '\n');
   const passed = trail.checks.filter((c) => c.ok).length;
-  console.log(`\n${trail.steps.length} transactions (${trail.steps.filter((s) => s.status === 'reverted').length} refused on-chain, as designed); ${passed}/${trail.checks.length} checks passed -> ${out}`);
-  console.log('final:', JSON.stringify(trail.final, replacer));
+  console.log(`\n${tag}${trail.steps.length} transactions (${trail.steps.filter((s) => s.status === 'reverted').length} refused on-chain, as designed); ${passed}/${trail.checks.length} checks passed -> ${out}`);
+  console.log(`${tag}final:`, JSON.stringify(trail.final, replacer));
 } catch (e) {
   console.error('FLOW FAILED:', e.message);
   // keep a failed attempt in the record: its transactions are on-chain whether or not the run finished.

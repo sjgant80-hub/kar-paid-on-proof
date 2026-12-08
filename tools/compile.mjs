@@ -32,6 +32,7 @@ export const CONTRACT_FILES = [
   'contracts/mocks/MockReceiver.sol',
   'contracts/mocks/RefValidationRegistry.sol',
   'contracts/mocks/MockForwarder.sol',
+  'contracts/mocks/MockValidatorOnlyBuyer.sol',
 ];
 
 // Opcodes Aevum (Shanghai) does not have. PUSH data is skipped so constants never false-alarm.

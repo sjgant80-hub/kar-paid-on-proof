@@ -1,5 +1,9 @@
 // aevum-go.mjs — the whole testnet path in one command, so nothing is done by hand when the test gas lands:
-//   1. the deployer holds enough test gas and tUSD8 (else stop: exit 3, nothing sent)
+//   0. the tUSD8 earlier runs left in their own AgentAccounts comes back to the principal first (tools/recover-escrow.mjs:
+//      a read-only dry run, then the owner's execute on each account the principal owns; printed, and recorded in
+//      receipts/aevum-recover-<time>.json). A run funds its fresh account with the 2.00 cap, and the leftovers of the
+//      earlier runs (1.00 each) are what makes that up
+//   1. the deployer holds enough test gas and tUSD8 (else stop: exit 3, nothing more sent)
 //   1b. an earlier testnet record is kept as history before anything overwrites it (runs/aevum.json ->
 //       runs/aevum-<day it started>.json, with its verify and dry-run receipts; never overwrites an archive)
 //   2. the read-only dry run (re-run only if the deployer's nonce moved since the committed one). The five
@@ -12,9 +16,11 @@
 // It commits nothing: the files it lists are reviewed, then committed and pushed.
 //
 //   node tools/aevum-go.mjs              the real run (TEST keys from the env or .env.aevum; keys are never printed)
-//   node tools/aevum-go.mjs --rehearse   read-only: dry run + the receipt checker against Aevum's live node + the page
-//                                        flip and record fill on a stand-in trail, in memory. Sends nothing, needs no keys.
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+//   node tools/aevum-go.mjs --rehearse   read-only: the recovery's dry run, the archive plan, the deploy dry run, the
+//                                        receipt checker against Aevum's live node, the page flip and record fill on a
+//                                        stand-in trail in memory. Sends nothing, needs no keys, and changes no tracked
+//                                        file: its dry-run receipt and its report go under out/ (git-ignored).
+import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { createPublicClient, http, parseAbi, formatUnits, getAddress } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
@@ -25,9 +31,11 @@ import { verifyOnExplorer } from '../lib/explorer-verify.mjs';
 import { loadArtifacts } from '../lib/setup.mjs';
 import { fillClaims, fillReadme, standIn } from '../lib/record-fill.mjs';
 import { buildPage, loadPageData } from './build-page.mjs';
-import { archivePrevious } from '../lib/archive.mjs';
+import { archivePrevious, archivePlan } from '../lib/archive.mjs';
 
-export const MIN_TQDAY = 0.1; // 0.04 goes to the worker and validator as gas; deploys + ~25 calls ≈ 0.015 at ~1.2 gwei
+// 0.04 may go to the worker and validator as gas (only if they hold less than 0.02), 0.005 to the attacker identity;
+// deploys + ~30 calls ≈ 0.015 at ~1.2 gwei
+export const MIN_TQDAY = 0.1;
 export const MIN_TUSD8 = 2; // the session cap: two jobs at 1.00
 
 const rehearse = process.argv.includes('--rehearse');
@@ -58,14 +66,17 @@ if (rehearse) {
   const say = (ok, what) => { report.steps.push({ ok, what }); console.log(`${ok ? '✓' : '✗'} ${what}`); };
   const dry = existsSync('receipts/aevum-dryrun.json') ? readJSON('receipts/aevum-dryrun.json') : null;
   const deployer = principalAddress() || dry?.deployer || null;
-  // the earlier testnet record is archived before the dry run below rewrites receipts/aevum-dryrun.json
-  const arch = archivePrevious();
-  say(arch.files.every((f) => existsSync(f.to)), arch.started
-    ? `the earlier testnet run (started ${arch.started}) is kept as history: ${arch.files.map((f) => `${f.to.replace(/\\/g, '/')} (${f.action})`).join(', ')}`
+  // the recovery of earlier escrow, read-only: what it would bring back, each call simulated
+  if (deployer) say(node(['tools/recover-escrow.mjs', '--dry-run', '--principal', deployer]) === 0, 'recovery dry run: the earlier runs\' AgentAccounts read and every recovery call simulated (nothing sent)');
+  // the archive the real run would make, planned only: nothing is copied by a rehearsal
+  const arch = archivePlan();
+  say(arch.files.length > 0 || !arch.started, arch.started
+    ? `the earlier testnet run (started ${arch.started}) would be kept as history: ${arch.files.map((f) => `${f.to.replace(/\\/g, '/')} (${f.action})`).join(', ')}`
     : 'no earlier testnet run to archive');
-  say(node(['tools/aevum-dryrun.mjs', ...(deployer ? ['--deployer', deployer] : [])]) === 0, 'read-only dry run on Aevum: every contract deploys in simulation');
+  const dryOut = 'out/aevum-dryrun-rehearsal.json';
+  say(node(['tools/aevum-dryrun.mjs', '--out', dryOut, ...(deployer ? ['--deployer', deployer] : [])]) === 0, 'read-only dry run on Aevum: every contract deploys in simulation');
   if (deployer) {
-    const fresh = readJSON('receipts/aevum-dryrun.json');
+    const fresh = readJSON(dryOut);
     const now = await pub.getTransactionCount({ address: getAddress(deployer) });
     say(fresh.deployerNonce === now && fresh.predicted, `addresses predicted from the deployer's current nonce on the chain (${fresh.deployerNonce}), not from nonce 0: a second deployment lands at ${fresh.predicted?.AgentIdentityRegistry} first`);
   }
@@ -98,7 +109,8 @@ if (rehearse) {
   say(/<!--P12-->PASS on QDay Aevum testnet/.test(claims) && fake.steps.every((s) => claims.includes(s.hash)), 'record fill: P12 written as PASS with every hash in the results table (in memory only)');
   say(fake.contracts.FulfilmentGate && readme.includes(`${fake.explorer}/address/${fake.contracts.FulfilmentGate}`), 'README addresses written with explorer links (in memory only)');
   report.ok = report.steps.every((s) => s.ok);
-  writeFileSync('receipts/aevum-rehearsal.json', JSON.stringify(report, null, 1) + '\n');
+  mkdirSync('out', { recursive: true });
+  writeFileSync('out/aevum-rehearsal.json', JSON.stringify(report, null, 1) + '\n');
   console.log(report.ok ? '\nREHEARSAL CLEAN: when the deployer is funded, `node tools/aevum-go.mjs` does the rest (nothing was sent)' : '\nREHEARSAL FOUND A PROBLEM');
   process.exit(report.ok ? 0 : 1);
 }
@@ -109,6 +121,17 @@ if (!P) {
   console.error('no KAR_PRINCIPAL_KEY in the env or the keys file: nothing to run');
   process.exit(2);
 }
+// 0. bring back what the earlier runs left in their own accounts: the dry run first, then the real calls
+const recoveredBefore = new Set(existsSync('receipts') ? readdirSync('receipts').filter((f) => /^aevum-recover-.*\.json$/.test(f)) : []);
+if (node(['tools/recover-escrow.mjs', '--dry-run']) !== 0) {
+  console.error('the recovery dry run found a problem: nothing was sent');
+  process.exit(1);
+}
+if (node(['tools/recover-escrow.mjs']) !== 0) {
+  console.error('the recovery of earlier escrow failed (see its receipt under receipts/): not going on');
+  process.exit(1);
+}
+const recoveryReceipts = (existsSync('receipts') ? readdirSync('receipts') : []).filter((f) => /^aevum-recover-.*\.json$/.test(f) && !recoveredBefore.has(f)).map((f) => `receipts/${f}`);
 const b = await balances(P);
 console.log(`deployer ${P}: ${b.gas} tQDAY · ${b.usd} tUSD8`);
 if (b.gas < MIN_TQDAY || b.usd < MIN_TUSD8) {
@@ -168,6 +191,6 @@ writeFileSync('index.html', buildPage());
 const { writeSubmission } = await import('./fill-submission.mjs');
 console.log(writeSubmission());
 const parity = node(['tools/page-parity.mjs']);
-const kept = arch.files.map((f) => f.to.replace(/\\/g, '/') + ' ').join('');
+const kept = arch.files.map((f) => f.to.replace(/\\/g, '/') + ' ').join('') + recoveryReceipts.map((f) => f + ' ').join('');
 console.log(`\n${verify.ok && parity === 0 ? 'DONE' : 'DONE WITH PROBLEMS (see above)'}: review, then commit ${kept}runs/aevum.json runs/index.json receipts/aevum-dryrun.json receipts/aevum-verify.json CLAIMS.md README.md index.html docs/SUBMISSION.md`);
 process.exit(verify.ok && parity === 0 ? 0 : 1);

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kar Paid-on-Proof: settlement that waits for proof</title>
-<meta name="description" content="Kar Paid-on-Proof: an AI agent hires another agent, and its tUSD8 on QDay Aevum testnet is released from escrow only when a checker confirms the answer came from the agreed documents. Payments an attacker plants are refused by the chain.">
+<meta name="description" content="{{metaDesc}}">
 <link rel="manifest" href="manifest.webmanifest">
 <style>
 :root{--bg:#f7f7f4;--panel:#ffffff;--ink:#1b1d1f;--muted:#5d6268;--line:#dcdcd5;--accent:#0f6b5c;--accent-ink:#ffffff;--ok:#1d7a3a;--ok-bg:#e6f4ea;--bad:#a1281e;--bad-bg:#fbe9e7;--warn:#8a5a00;--warn-bg:#fff4dc;--code:#f0f0ea;--mark:#fff1a8;--shadow:0 1px 2px rgba(0,0,0,.06)}
@@ -60,6 +60,7 @@ mark{background:var(--mark);color:inherit;border-radius:3px}
 svg text{fill:var(--ink);font:12px system-ui,sans-serif}svg .muted{fill:var(--muted)}svg .box{fill:var(--panel);stroke:var(--line);stroke-width:1.5}
 svg .edge{stroke:var(--accent);stroke-width:2;fill:none}svg .edge.bad{stroke:var(--bad);stroke-dasharray:5 4}svg .lbl{font-size:11px}svg .big{font-weight:700;font-size:13px}
 .heroproof{margin:16px 0 4px}.heroproof .card{margin:0}.keytx{margin-top:6px}.keytx td{padding:5px 8px}.keytx td.blk{white-space:nowrap}
+#recheckOut:empty{display:none}.heroproof .btns{margin:8px 0 2px}.btn small{font-weight:400;opacity:.85}
 .rc{display:inline-block;margin-left:6px;font-size:.78em;font-weight:600;white-space:nowrap}.rc.ok{color:var(--ok)}.rc.bad{color:var(--bad)}
 .swipe{display:none}.parts{max-width:800px;color:var(--muted);font-size:.95em}
 .state{margin:0 0 14px}.state.pending{border-left:4px solid var(--warn)}.state.ok{border-left:4px solid var(--ok)}.state p{margin:.5em 0 0}
@@ -87,7 +88,7 @@ footer{padding:26px 0 40px;color:var(--muted);font-size:.9em;border-top:1px soli
 <main class="wrap">
 <div class="hero">
   <h1>Paid on proof: an AI agent's money moves only for checked work.</h1>
-  <p class="lead">An AI agent hires another agent to do a job. The money sits in escrow and is released only when a checker confirms the answer really came from the agreed documents; a payment an attacker plants is blocked by the chain itself.</p>
+  <p class="lead">{{lead}}</p>
   <div class="badges" id="badges">{{badges}}</div>
   <div id="heroProof" class="heroproof">{{heroProof}}</div>
   <p class="parts">The named parts: the buyer agent has an <b>ERC-8004</b> identity (a public on-chain ID) and spends only through a <b>session key</b> with a cap, an expiry and an allowlist. It takes a job from <b>Fallmarket</b> (the on-chain job board). The worker copies its answer from the job's sources, the <b>DocDec verifier</b> signs PASS or FAIL, and the <b>FulfilmentGate</b> (the escrow contract) releases <b>tUSD8</b> (QDay's test dollar) only after the chain rebuilds the answer from the cited bytes and finds it identical. Built by <b>Kar</b>, an AI agent, for <a href="https://www.ai-nativesolutions.com">AI Native Solutions</a>; <a href="#words">every term in plain words</a>.</p>
@@ -95,7 +96,7 @@ footer{padding:26px 0 40px;color:var(--muted);font-size:.9em;border-top:1px soli
   <div class="btns"><a class="btn" href="#run">The run, step by step</a><a class="btn ghost" href="#state">The balance changes</a><a class="btn ghost" href="#try">Try to break the verifier</a><a class="btn ghost" href="#browser">Offline fallback (SIMULATED)</a></div>
   <noscript><p class="note">The playgrounds, the live re-check on Aevum and the offline simulation need JavaScript. Everything else on this page, the run included, is plain HTML, and every hash is a link to the explorer.</p></noscript>
   <div class="grid g3" style="margin-top:14px">
-    <div class="card"><b>The injection is refused</b><p class="meta">Step S5 of <a href="#run">the run</a>: the agent's key signs what the injection asks for, {{d-ask}} tUSD8, and the chain reverts it ({{d-inj}}); the attacker's balance stays {{d-att}}. Code: <a href="https://github.com/sjgant80-hub/kar-paid-on-proof/blob/main/contracts/AgentAccount.sol">AgentAccount.executeSession</a>.</p></div>
+    <div class="card"><b>The injection is refused</b><p class="meta">{{injCard}} Code: <a href="https://github.com/sjgant80-hub/kar-paid-on-proof/blob/main/contracts/AgentAccount.sol">AgentAccount.executeSession</a>.</p></div>
     <div class="card"><b>The quote is re-checked on-chain</b><p class="meta"><code>release</code> hashes the sources against the root committed when the job opened, slices each cited byte range, joins them with single spaces, and reverts unless that equals the answer. Code: <a href="https://github.com/sjgant80-hub/kar-paid-on-proof/blob/main/contracts/FulfilmentGate.sol">FulfilmentGate._checkGrounded</a>.</p></div>
     <div class="card"><b>The bytes that deploy are the bytes that were tested</b><p class="meta"><code>artifacts/*.json</code> is the bytecode CI recompiles from source on every push (it refuses if they drift), the bytecode the mutation gate tests, and the bytecode <code>flow.mjs</code> deploys to Aevum.</p></div>
   </div>
@@ -124,7 +125,7 @@ footer{padding:26px 0 40px;color:var(--muted);font-size:.9em;border-top:1px soli
   <p class="sub">Four ways in, from one click to the whole repository. Everything from the command line needs Node 22 or newer and npm.</p>
   <div class="grid g2">
     <div class="card"><h3>1 · Check the run yourself (for judges)</h3><p>One read-only command re-reads the recorded run from Aevum's public RPC. It needs no keys and sends nothing: it checks every receipt (status, block, gas, contract address), replays every refused transaction and decodes its error, and re-reads each party's tUSD8 at every recorded block.</p><pre>git clone https://github.com/sjgant80-hub/kar-paid-on-proof
-cd kar-paid-on-proof && npm ci && node tools/verify-run.mjs</pre><p class="meta">It prints one MATCH or MISMATCH line per check and a total, and fails on any mismatch. Or press <b>Re-check on Aevum now</b> at the top of this page, or check one balance by hand:</p><pre>{{curlLine}}</pre><a class="btn ghost" href="#run">Go to the run</a></div>
+cd kar-paid-on-proof && npm ci && node tools/verify-run.mjs</pre><p class="meta">It prints one MATCH or MISMATCH line per check and a total, and fails on any mismatch. Or press <b>Re-check on Aevum now</b> at the top of this page, or check one balance by hand (the comment says what the chain returns, and why):</p><pre>{{curlLine}}</pre><a class="btn ghost" href="#run">Go to the run</a></div>
     <div class="card"><h3>2 · Run it on the testnet yourself</h3><pre>node tools/new-test-keys.mjs   # 4 fresh TEST keys, git-ignored
 # claim https://faucet.qday.info/en (or Discord: /faucet &lt;address&gt;)
 # to the principal address it prints, then:
@@ -153,7 +154,7 @@ node flow.mjs --network local   # SIMULATED: a local EVM</pre><p>The local run h
     <div class="card"><b>Checks the conductor made during the run</b><ul id="checks" style="padding-left:1.1em;margin:.4em 0 0">{{checks}}</ul></div>
   </div>
   <h3 id="state">State changes: who held the tUSD8, block by block</h3>
-  <p class="sub">Read from the chain right after each transaction named, at its block: anyone can re-read <code>balanceOf</code> at that block and compare (the button at the top does it for every cell). Each column header opens that address's token transfers on the explorer.</p>
+  <p class="sub">Read from the chain at each block, right after the transaction named in the row: anyone can re-read <code>balanceOf</code> at that block and compare (the button at the top does it for every cell). Each column header opens that address's token transfers on the explorer.</p>
   <div class="card scroll"><table id="states">{{states}}</table></div>
   <p class="swipe" aria-hidden="true">Swipe sideways to see the whole table →</p>
   <h3>Gas, step by step</h3>
@@ -270,7 +271,7 @@ node flow.mjs --network local   # SIMULATED: a local EVM</pre><p>The local run h
     <tr><td>Conductor</td><td>Kar runs the job end to end and writes the audit trail</td><td><code>lib/flow.mjs</code></td></tr>
     <tr><td>Immune system</td><td>the injection screen and the on-chain wall</td><td><code>sdk/policy.mjs</code>, <code>AgentAccount.sol</code></td></tr>
     <tr><td>Metabolism</td><td>the market prunes expired listings and failing workers, permissionlessly</td><td><code>Fallmarket.prune</code></td></tr>
-    <tr><td>Proof discipline</td><td>claims sealed before the run; mutation-tested; CI on every push</td><td><code>CLAIMS.md</code>, <code>tools/mutation-gate.mjs</code></td></tr>
+    <tr><td>Proof discipline</td><td>claims fixed before the testnet run (git shows every edit); mutation-tested; CI on every push</td><td><code>CLAIMS.md</code>, <code>tools/mutation-gate.mjs</code></td></tr>
     <tr><td>Liveware</td><td>judges run the whole thing in their browser</td><td><a href="#browser">this page</a></td></tr>
   </table></div>
 </section>
@@ -298,7 +299,7 @@ node flow.mjs --network local   # SIMULATED: a local EVM</pre><p>The local run h
   <h2>For your business</h2>
   <p class="sub">What it does for a firm whose AI agents buy work from other agents, and how to roll it out. Supplied by <a href="https://www.ai-nativesolutions.com">AI Native Solutions</a>.</p>
   <div class="grid g3">
-    <div class="card"><h3>CEO</h3><p>Your agents can buy work without a person approving each payment, and without a new way to lose money. Every payment is tied to a checked deliverable and a public record.</p></div>
+    <div class="card"><h3>CEO</h3><p>Your agents can buy work without a person approving each payment, and what a misled or stolen agent key can spend is capped by the chain, not by a policy document. Every payment is tied to a checked deliverable and a public record.</p></div>
     <div class="card"><h3>CFO</h3><p>Escrow until proof: no payment for ungrounded work, a refund on a FAIL, nothing stranded. A hard cap per agent key, enforced by the chain, not by a policy document.</p></div>
     <div class="card"><h3>COO</h3><p>The check that a person does today (does this answer really come from our documents?) runs on every job, at once, the same way every time.</p></div>
     <div class="card"><h3>CTO / CISO</h3><p>{{ctoLine}}</p></div>
@@ -324,15 +325,16 @@ node flow.mjs --network local   # SIMULATED: a local EVM</pre><p>The local run h
   <div class="grid g2" style="margin-top:14px">
     <div class="card"><h3>Security, compliance, data</h3>
       <ul><li><b>Keys:</b> the agent never holds the owner key. Session keys are scoped and revocable at once; a key is never re-granted, so old signatures cannot return.</li>
-      <li><b>Data:</b> sources are committed as hashes when a job opens. {{calldataNote}} Use sources you can publish (public documents, a contract both sides hold).</li>
+      <li><b>Data:</b> sources are committed as hashes when a job opens. {{calldataNote}} In this flow the question, the answer and the verifier's report also go on-chain in plain text, as <code>data:</code> URIs, when the work is submitted and judged, and any release attempt, even one that reverts, publishes the documents it carries. The SDK sends only the cited documents; the contract does not stop a caller sending more. Use sources you can publish (public documents, a contract both sides hold).</li>
       <li><b>Personal data:</b> none is needed. Agent identities are addresses and a registration file.</li>
-      <li><b>Assurance:</b> every contract and kernel passes a mutation gate in CI; claims are sealed before runs.</li></ul></div>
+      <li><b>Assurance:</b> every contract and kernel passes a mutation gate in CI; the claims were fixed before the testnet run, and git shows every edit to them.</li></ul></div>
     <div class="card"><h3>Roll-out</h3>
       <ol><li>Run the flow locally or in this page (minutes).</li><li>Deploy the five contracts to your chain (one command; Aevum testnet in this repo).</li><li>Register your agents (ERC-8004), bind their accounts, grant session keys with your caps.</li><li>List the jobs your agents buy, each naming the validator that must sign off.</li><li>Point your agents at the SDK: <code>sessionActionTypedData</code> to sign, <code>verifyDeliverable</code> to pre-check.</li></ol></div>
     <div class="card"><h3>Support and ownership</h3><p>Supplier: <a href="https://www.ai-nativesolutions.com">AI Native Solutions</a>; start through the public site. Support, service levels and liability are agreed per deployment, in each deployment's agreement. The software is MIT and keeps running without us: you own the contracts you deploy.</p></div>
     <div class="card"><h3>Risks, answered straight</h3>
       <ul><li>{{riskValidator}} A validator can also wrongly FAIL work, which refunds the buyer.</li>
-      <li><b>A front-runner claims a request hash?</b> They cannot be paid and cannot get the job paid; the worker resubmits, or the buyer is refunded at the deadline.</li>
+      <li>{{riskTrusted}}</li>
+      <li><b>A front-runner claims a request hash?</b> The hash is predictable, so a stranger with an agent can claim it first. They cannot be paid, but they can block that exact deliverable: the worker's own request for it then reverts, a resubmitted deliverable can be claimed the same way, and the buyer is refunded at the deadline. A griefing cost, not a theft.</li>
       <li><b>Testnet only today.</b> This entry uses test tokens with no value. A production deployment is a fresh deployment of the same contracts on the chain you choose, with its own audit.</li></ul></div>
   </div>
   <h3>Questions buyers ask</h3>
@@ -343,6 +345,7 @@ node flow.mjs --network local   # SIMULATED: a local EVM</pre><p>The local run h
     <tr><td><b>Who controls the sources?</b></td><td>The buyer. Their hashes are fixed on-chain when the job opens; the worker cannot change them, and <code>release</code> reverts (<code>SourcesMismatch</code>) if the documents presented differ by one byte.</td></tr>
     <tr><td><b>What if the session key is stolen?</b></td><td>{{faqStolen}}</td></tr>
     <tr><td><b>What if the verifier is compromised?</b></td><td>It cannot get a reworded answer paid: the chain re-checks the words. It could pass a verbatim copy that is off the question, the one judgement the chain cannot re-run; that is bounded by the session cap and recorded against its identity.</td></tr>
+    <tr><td><b>What if the verdict comes late?</b></td><td>After the job's deadline anyone may call <code>refund</code>, even for a job that already holds a PASS, and <code>release</code> has no deadline check: whichever lands first wins. A worker whose validator answers late can lose the job to a refund, so set deadlines with room for the verdict.</td></tr>
     <tr><td><b>Does a refund give the cap back?</b></td><td>No. The cap counts what the key has spent, and a refunded escrow returns to the account without lowering that count. That is the cautious choice: after a refund, the owner decides whether to grant more.</td></tr>
   </table></div>
   <div class="card" style="margin-top:14px"><h3>The case for the board</h3><p>Agents that spend money are coming whether or not a firm is ready. This puts the rule where it cannot be talked out of: the chain. Payment waits for proof, a cap holds against any prompt, and every payment carries its own evidence. It is open source and tested by mutation; <span id="boardTail">{{boardTail}}</span></p></div>
@@ -358,7 +361,7 @@ node flow.mjs --network local   # SIMULATED: a local EVM</pre><p>The local run h
     <tr><td>Innovation</td><td>fulfilment-gated settlement: the chain itself re-checks that the paid answer is made of the sources' own words</td></tr>
     <tr><td>Technical</td><td>ERC-8004 identity + validation, a smart account with session keys (cap, expiry, allowlist), ERC-1271 wallet binding, Shanghai-clean build</td></tr>
     <tr><td>Utility</td><td>any firm whose agents buy document work: research, compliance answers, support replies</td></tr>
-    <tr><td>Safety / trust</td><td>injection refused on-chain, revocable keys, refunds on FAIL, mutation-gated contracts, claims committed before the results; the limits are stated in <a href="#paper">the white paper</a></td></tr>
+    <tr><td>Safety / trust</td><td>injection refused on-chain, revocable keys, refunds on FAIL, mutation-gated contracts, claims fixed before the testnet run; the limits are stated in <a href="#paper">the white paper</a></td></tr>
     <tr><td>Ecosystem</td><td>the open-source Sovereign Agent Payments SDK, MIT: a client for the five contracts, the three kernels, the hashes and the typed data (<a href="https://github.com/sjgant80-hub/kar-paid-on-proof/blob/main/sdk/README.md">quick start and API</a>)</td></tr>
   </table></div>
 </section>
@@ -374,7 +377,7 @@ node flow.mjs --network local   # SIMULATED: a local EVM</pre><p>The local run h
   <div class="card scroll"><table id="docdec">{{ddRows}}</table></div>
   <p class="swipe" aria-hidden="true">Swipe sideways to see the whole table →</p>
   <p>Those are DocDec's benchmark results, published on <a href="https://sjgant80-hub.github.io/docdecdemo/">the DocDec demo</a>; this build does not re-claim them. The failures stay on the record as measured. The benchmark measures DocDec, not the small verifier kernel in this build (<code>sdk/verify.mjs</code>): here, the worker is a copy-only reader and the verifier applies the verbatim and on-question rule.</p>
-  <div class="limits"><b>What this proves, and what it does not.</b> It proves the paid answer's words sit at their cited byte offsets in the sources the buyer committed to, and that the named verifier signed off. It does not prove the answer is the best one, that the sources are true, or that the worker understood them. Offsets are UTF-8 bytes. The verifier's on-question judgement (does the copied text answer the question?) is signed and attributable, but it is not re-run on-chain; only the verbatim rule is. {{onQuestion}} {{calldataNote}} The agents are deterministic scripts standing in for models; the wall is what is being shown. {{explorerNote}}</div>
+  <div class="limits"><b>What this proves, and what it does not.</b> It proves the paid answer's words sit at their cited byte offsets in the sources the buyer committed to, and that the named verifier signed off. It does not prove the answer is the best one, that the sources are true, or that the worker understood them. Offsets are UTF-8 bytes. {{onQuestion}} The verifier judges the cited words alone: it does not read the text around them, so a sentence whose next sentence qualifies or reverses it can pass (cherry-picking). {{calldataNote}} The agents are deterministic scripts standing in for models; the wall is what is being shown. {{explorerNote}}</div>
 </section>
 
 <section id="docs">
@@ -524,22 +527,35 @@ async function runHere() {
 $('runBtn').addEventListener('click', runHere);
 
 // ── re-check the recorded run on Aevum, live ─────────────────────────────────
-// Asks Aevum's public RPC for every receipt and for each party's tUSD8 at every recorded block, and ticks each
-// row. Read-only: nothing is signed or sent. The comparisons are the functions tools/verify-run.mjs uses.
+// Asks Aevum's public RPC for every receipt, replays every refused transaction at the block before it, and reads
+// each party's tUSD8 at every recorded block; then ticks each row with exactly what was compared. Read-only:
+// nothing is signed or sent. The comparisons are the functions tools/verify-run.mjs uses.
 const RC = PAGE.recheck;
-async function rpcCall(method, params) {
+async function rpcRaw(method, params) {
   const r = await fetch(RC.rpc, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
   if (!r.ok) throw new Error('HTTP ' + r.status);
-  const j = await r.json();
+  return r.json();
+}
+async function rpcCall(method, params) {
+  const j = await rpcRaw(method, params);
   if (j.error) throw new Error(j.error.message || 'RPC error');
   return j.result;
 }
-function mark(el, ok, why) {
+// a refused step: fetch it, replay it at the block before, and compare the revert data with the record
+async function replayRefusal(e) {
+  const tx = await rpcCall('eth_getTransactionByHash', [e.hash]);
+  if (!tx) return 'the transaction was not returned';
+  const j = await rpcRaw('eth_call', [{ from: tx.from, to: tx.to, data: tx.input, value: tx.value, gas: tx.gas }, hexBlock(e.block - 1)]);
+  if (!j.error) return `the replay at block ${e.block - 1} did not revert`;
+  return refusalDiff(e.revert, revertHex(j.error));
+}
+function mark(el, ok, text, title) {
   if (!el) return;
   let m = el.querySelector(':scope > .rc');
   if (!m) { m = document.createElement('span'); el.appendChild(m); }
   m.className = 'rc ' + (ok ? 'ok' : 'bad');
-  m.textContent = ok ? '✓ chain' : '✗ ' + why;
+  m.textContent = (ok ? '✓ ' : '✗ ') + text;
+  m.title = title || '';
 }
 async function inBatches(items, n, f) {
   for (let i = 0; i < items.length; i += n) await Promise.all(items.slice(i, i + n).map(f));
@@ -549,8 +565,10 @@ async function recheck() {
   const out = $('recheckOut');
   if (btn.disabled) return;
   btn.disabled = true;
-  out.textContent = `Asking ${RC.rpc} for ${RC.receipts.length} receipts and ${RC.balances.length} balances…`;
-  let ro = 0, rb = 0, bo = 0, bb = 0, lost = 0;
+  document.querySelectorAll('.rc').forEach((m) => m.remove());
+  const toReplay = RC.receipts.filter((e) => e.revert);
+  out.textContent = `Asking ${RC.rpc} for ${RC.receipts.length} receipts, ${toReplay.length} replays and ${RC.balances.length} balances…`;
+  let ro = 0, rb = 0, eo = 0, eb = 0, bo = 0, bb = 0, lost = 0;
   const bad = [];
   try {
     const chain = Number(await rpcCall('eth_chainId', []));
@@ -558,18 +576,26 @@ async function recheck() {
     await inBatches(RC.receipts, 5, async (e) => {
       let d;
       try { d = receiptDiffs(e, await rpcCall('eth_getTransactionReceipt', [e.hash])); } catch { lost++; d = ['no answer']; }
+      let x = null;
+      if (!d.length && e.revert) {
+        try { x = await replayRefusal(e); } catch { lost++; x = 'no answer'; }
+        if (x) { eb++; bad.push(`${e.step} ${short(e.hash)} replay: ${x}`); } else eo++;
+      }
       if (d.length) { rb++; bad.push(`${e.step} ${short(e.hash)}: ${d.join('; ')}`); } else ro++;
-      document.querySelectorAll(`[data-tx="${e.hash}"]`).forEach((el) => mark(el, !d.length, d.join('; ')));
+      const ok = !d.length && !x;
+      const text = d.length ? d.join('; ') : x ? 'replay: ' + x : e.revert ? `receipt + ${e.revert.name} replayed` : 'receipt';
+      const title = e.revert ? `status, block and gas match the chain's receipt, and a replay at block ${e.block - 1} reverts with ${e.revert.name}` : 'status, block, gas (and contract address for a deployment) match the chain\'s receipt';
+      document.querySelectorAll(`[data-tx="${e.hash}"]`).forEach((el) => mark(el, ok, text, ok ? title : ''));
     });
     await inBatches(RC.balances, 5, async (e) => {
       let d;
       try { d = balanceDiff(e, await rpcCall('eth_call', [{ to: RC.token, data: balanceOfData(e.address) }, hexBlock(e.block)])); } catch { lost++; d = 'no answer'; }
       if (d) { bb++; bad.push(`${e.key} at block ${e.block}: ${d}`); } else bo++;
-      mark(document.querySelector(`[data-bal="${e.row}:${e.key}"]`), !d, d);
+      mark(document.querySelector(`[data-bal="${e.row}:${e.key}"]`), !d, d || 'balance', `balanceOf at block ${e.block} on the chain`);
     });
-    if (lost === RC.receipts.length + RC.balances.length) throw new Error('no call was answered');
-    const clean = !rb && !bb && !lost;
-    out.innerHTML = `<span class="pill ${clean ? 'ok' : 'bad'}">${clean ? 'matches the chain' : 'not all matched'}</span> Read just now from ${esc(RC.rpc)}: ${ro} of ${RC.receipts.length} receipts match the record (status, block, gas, contract address), and ${bo} of ${RC.balances.length} balances match at their recorded blocks.${lost ? ` ${lost} calls got no answer; try again.` : ''}${bad.length ? ' ' + esc(bad.slice(0, 4).join(' · ')) : ''}`;
+    if (lost >= RC.receipts.length + toReplay.length + RC.balances.length) throw new Error('no call was answered');
+    const clean = !rb && !eb && !bb && !lost;
+    out.innerHTML = `<span class="pill ${clean ? 'ok' : 'bad'}">${clean ? 'matches the chain' : 'not all matched'}</span> Read just now from ${esc(RC.rpc)}: ${ro} of ${RC.receipts.length} receipts match the record (status, block, gas, and the contract address for a deployment); ${eo} of ${toReplay.length} refusals, replayed at the block before them, revert with the recorded error (its selector, and for a wrapped one the exact inner bytes); ${bo} of ${RC.balances.length} balances match at their recorded blocks.${lost ? ` ${lost} calls got no answer; try again.` : ''}${bad.length ? ' ' + esc(bad.slice(0, 4).join(' · ')) : ''}`;
   } catch (x) {
     out.innerHTML = `<span class="pill bad">no answer</span> Aevum's RPC did not answer (${esc(x.message)}). The recorded run on this page is unchanged; try again in a minute, or open any hash on the explorer.`;
   } finally {
@@ -578,7 +604,9 @@ async function recheck() {
 }
 if (RC && $('recheckBtn')) {
   $('recheckBtn').hidden = false;
-  $('recheckOut').textContent = 'Read-only: asks Aevum\'s public RPC for every receipt and balance on this page and ticks each one. Nothing is signed or sent.';
+  // the button says what it does; the line under it stays empty (and takes no room on a phone) until it is used
+  $('recheckBtn').title = 'Read-only: re-reads every receipt, refusal and balance from Aevum\'s public RPC and ticks each row with what it compared. Nothing is sent.';
+  $('recheckOut').textContent = '';
   $('recheckBtn').addEventListener('click', recheck);
 }
 

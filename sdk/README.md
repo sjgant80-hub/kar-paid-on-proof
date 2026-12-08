@@ -64,6 +64,7 @@ await kar.bindAgentWallet(P, { agentId: buyer });                       // agent
 await kar.fund(P, { amount: units(1) });                                // 1 tUSD8 into the account
 await kar.grantSession(P, { session: addressOf(S), cap: units(1) });    // S may pay only the gate, for 24 h
 await kar.setTrustedValidator(P, { validator: addressOf(V) });          // the owner, not the agent, picks validators
+await kar.setTrustedWorker(P, { workerAgentId: worker });               // ...and the workers the account may buy from
 const { listingId } = await kar.listJob(W, { workerAgentId: worker, validator: addressOf(V), price: units(1) });
 const question = 'What must the agentURI resolve to?';
 const sources = ['Fees are due in thirty days.', 'The agentURI MUST resolve to the registration file.'];
@@ -90,8 +91,10 @@ with them and hands them to the adapter; it never keeps, logs or prints one. Amo
 
 Every write sends one transaction and resolves to `{ hash, block, gasUsed, events, event }` plus the result named
 below. A refusal rejects with `ContractRevert`: `.errorName` and `.args` are the contract's custom error (for example
-`OverCap` with `[remaining, requested]`), `.hash` the reverted transaction (`null` for a read), and `.via` the account's
-`CallFailed` when the refusal came from inside a session key's call (the gate's `ValidatorNotTrusted`, say).
+`OverCap` with `[remaining, requested]`), `.hash` the reverted transaction (`null` for a read). A refusal from inside
+a session key's call is the target's own error, re-raised unchanged by the account (the gate's `ValidatorNotTrusted`
+or `WorkerNotTrusted`, say); `.via` is the `CallFailed` wrapper only for the account deployed in the first two Aevum
+runs, which wrapped it.
 
 **Connect**
 
@@ -114,6 +117,7 @@ below. A refusal rejects with `ContractRevert`: `.errorName` and `.args` are the
 | `bindAgentWallet(key, { agentId, wallet?, signerKey? })` | binds the account as the agent's `agentWallet` by EIP-712 + ERC-1271; `{ wallet }` |
 | `grantSession(key, { session, cap, expiry? \| ttl?, recipients? })` | scopes a session key: cap, expiry (default 24 h), allowlist (default: only the gate) |
 | `setTrustedValidator(key, { validator, trusted? })` | the owner's list of validators whose verdict the account pays on |
+| `setTrustedWorker(key, { workerAgentId, trusted? })` | the owner's list of workers (ERC-8004 agent ids) the account may buy from, even on a listing that names a trusted validator |
 | `revokeSession(key, { session })` | kills a session key at once |
 
 **The agent's session key**
@@ -131,9 +135,9 @@ below. A refusal rejects with `ContractRevert`: `.errorName` and `.args` are the
 | Function | Resolves to |
 |---|---|
 | `listJob(workerKey, { workerAgentId, validator, price, terms?, expiry? \| ttl? })` | a Fallmarket listing; `{ listingId }` |
-| `submit(workerKey, { jobId, question, answer, claims })` | the worker's deliverable; `{ deliverableHash, requestHash, uri }` |
+| `submit(workerKey, { jobId, question, answer, claims })` | the worker's deliverable, its hash naming the job's committed sources (read from the chain); `{ deliverableHash, requestHash, uri }` |
 | `requestValidation(workerKey, { jobId, deliverableHash, uri? })` | an ERC-8004 validation request to the job's own validator; `{ requestHash }` |
-| `validate(validatorKey, { jobId, question, sources, answer, claims })` | runs the DocDec rule and signs PASS 100 or FAIL 0 for exactly that deliverable; `{ verdict }` |
+| `validate(validatorKey, { jobId, question, sources, answer, claims })` | refuses (signs nothing) unless the question and sources hash to the ones the job committed; then runs the DocDec rule and signs PASS 100 or FAIL 0 for exactly that deliverable; `{ verdict }` |
 | `respond(validatorKey, { requestHash, response, report, deliverableHash })` | a validator's own verdict, `responseHash` = the deliverable hash |
 | `release(key, { jobId, sources, answer, claims, all? })` | pays the worker on PASS plus the on-chain verbatim re-check; only cited documents in full; `{ event: Released }` |
 | `refund(key, { jobId })` | returns the escrow after a FAIL verdict or the deadline; `{ event: Refunded }` |
@@ -146,7 +150,7 @@ below. A refusal rejects with `ContractRevert`: `.errorName` and `.args` are the
 | `getJob(jobId)` | the gate's job record, with `stateName` (`Open`, `Submitted`, `Released`, `Refunded`) |
 | `getListing(listingId)` · `isLive(listingId)` | the listing (`workerAgentId, validator, price, expiry, active, termsURI`) · whether it can be taken |
 | `getSession({ session })` · `remaining({ session })` | `{ cap, spent, expiry, nonce, active }` · what the key may still spend (0 once revoked or expired) |
-| `isAllowed({ session, recipient })` · `trustsValidator({ validator })` | the allowlist · the trust list |
+| `isAllowed({ session, recipient })` · `trustsValidator({ validator })` · `trustsWorker({ workerAgentId })` | the allowlist · the two trust lists |
 | `validationStatus(requestHash)` · `agentWallet(agentId)` · `balanceOf(address)` | the ERC-8004 verdict record · the agent's payment wallet · tUSD8 balance |
 | `explorerTx(hash)` | the transaction's page on the Aevum explorer (`null` on the local EVM) |
 

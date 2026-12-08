@@ -1,17 +1,57 @@
 {
- "text": "CI run 44444888810 (commit 98cdbe8): FulfilmentGate 44/44 + 45/45 · AgentAccount 17/17 + 35/35 · AgentIdentityRegistry 23/23 + 33/33 · ValidationRegistry 16/16 + 17/17 · Fallmarket 13/13 + 19/19 (witness + Solidity operators) · verify 49/49 · reader 9/9 · policy 14/14 · cost 6/6. 340 mutants, all killed, none baselined; every kernel never throws under fuzz. CLEAN.",
+ "text": "CI run 48080973554 (commit 050aa8c): FulfilmentGate 42/42 + 55/55 · AgentAccount 18/18 + 36/36 · AgentIdentityRegistry 23/23 + 33/33 · ValidationRegistry 16/16 + 17/17 · Fallmarket 13/13 + 19/19 · verify 55/55 · reader 6/6 · policy 14/14 · cost 6/6 · decode 21/21 · client 10/10 (contracts: witness + Solidity operators). 384 mutants, all killed, none baselined; every fuzzed kernel (5) never throws. CLEAN.",
  "clean": true,
- "run": "https://github.com/sjgant80-hub/kar-paid-on-proof/actions/runs/44444888810",
- "commit": "98cdbe8",
+ "run": "https://github.com/sjgant80-hub/kar-paid-on-proof/actions/runs/48080973554",
+ "runId": "48080973554",
+ "commit": "050aa8c7346f291b036e453505a3e8800633aafa",
+ "mutants": 384,
+ "killed": 384,
+ "baselined": 0,
  "files": {
-  "contracts/FulfilmentGate.sol": { "witness": "44/44", "solidity": "45/45" },
-  "contracts/AgentAccount.sol": { "witness": "17/17", "solidity": "35/35" },
-  "contracts/AgentIdentityRegistry.sol": { "witness": "23/23", "solidity": "33/33" },
-  "contracts/ValidationRegistry.sol": { "witness": "16/16", "solidity": "17/17" },
-  "contracts/Fallmarket.sol": { "witness": "13/13", "solidity": "19/19" },
-  "sdk/verify.mjs": { "witness": "49/49", "fuzz": "never throws" },
-  "sdk/reader.mjs": { "witness": "9/9", "fuzz": "never throws" },
-  "sdk/policy.mjs": { "witness": "14/14", "fuzz": "never throws" },
-  "sdk/cost.mjs": { "witness": "6/6", "fuzz": "never throws" }
- }
+  "contracts/FulfilmentGate.sol": {
+   "witness": "42/42",
+   "solidity": "55/55"
+  },
+  "contracts/AgentAccount.sol": {
+   "witness": "18/18",
+   "solidity": "36/36"
+  },
+  "contracts/AgentIdentityRegistry.sol": {
+   "witness": "23/23",
+   "solidity": "33/33"
+  },
+  "contracts/ValidationRegistry.sol": {
+   "witness": "16/16",
+   "solidity": "17/17"
+  },
+  "contracts/Fallmarket.sol": {
+   "witness": "13/13",
+   "solidity": "19/19"
+  },
+  "sdk/verify.mjs": {
+   "witness": "55/55",
+   "fuzz": "never throws"
+  },
+  "sdk/reader.mjs": {
+   "witness": "6/6",
+   "fuzz": "never throws"
+  },
+  "sdk/policy.mjs": {
+   "witness": "14/14",
+   "fuzz": "never throws"
+  },
+  "sdk/cost.mjs": {
+   "witness": "6/6",
+   "fuzz": "never throws"
+  },
+  "sdk/decode.mjs": {
+   "witness": "21/21",
+   "fuzz": "never throws"
+  },
+  "sdk/client.mjs": {
+   "witness": "10/10"
+  }
+ },
+ "recordCommit": "bf64ed489291bbef4b6f70de06fb16fe1494e21c",
+ "contractsMatchRecord": true
 }

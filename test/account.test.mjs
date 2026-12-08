@@ -1,6 +1,6 @@
 // AgentAccount: the session key's wall. Cap, expiry, allowlist, signature, nonce, revoke: each on both sides.
 import { test, before } from 'node:test';
-import { encodeFunctionData, decodeErrorResult, keccak256 } from 'viem';
+import { encodeFunctionData, keccak256 } from 'viem';
 import { world, K, addr, acct, assert, units } from './helpers.mjs';
 import { sessionActionTypedData, checkSessionAction, KIND_CALL, KIND_TRANSFER } from '../sdk/index.mjs';
 
@@ -111,11 +111,26 @@ test('a CALL approves exactly the amount for the target, calls it, then clears t
   assert.equal(await w.read(account, 'AgentAccount', 'remaining', [s.a.address]), units(1));
 });
 
-test('a CALL whose target reverts bubbles up as CallFailed; the spend does not stick', async () => {
+test('a CALL whose target reverts with no data is CallFailed(0x); the spend does not stick', async () => {
   const s = await grant({ allow: [sink] });
-  const bad = encodeFunctionData({ abi: w.art.MockUSD8.abi, functionName: 'mint', args: [addr.bob, 1n] }); // MockReceiver has no mint
-  await w.reverts(act(s, { kind: KIND_CALL, target: sink, amount: units(1), data: bad }), 'CallFailed');
+  const bad = encodeFunctionData({ abi: w.art.MockUSD8.abi, functionName: 'mint', args: [addr.bob, 1n] }); // MockReceiver has no mint, no fallback
+  await w.reverts(act(s, { kind: KIND_CALL, target: sink, amount: units(1), data: bad }), 'CallFailed', ['0x']);
   assert.equal(await w.read(account, 'AgentAccount', 'remaining', [s.a.address]), units(2));
+  assert.equal(await w.read(token, 'MockUSD8', 'allowance', [account, sink]), 0n);
+});
+
+test('a CALL whose target reverts with data re-raises that data unchanged (the target\'s own error, as an explorer decodes it)', async () => {
+  const noisy = await w.deploy('MockReceiver');
+  await w.ok(w.send(K.owner, noisy, 'MockReceiver', 'set', ['0x150b7a02', true]));
+  const s = await grant({ allow: [noisy] });
+  const data = encodeFunctionData({ abi: w.art.MockReceiver.abi, functionName: 'onERC721Received', args: [addr.bob, addr.bob, 1n, '0x'] });
+  const r = await w.reverts(act(s, { kind: KIND_CALL, target: noisy, amount: units(1), data }), 'Error', ['no']); // require(..., "no")
+  assert.equal(r.error.via, undefined);
+  // the raw revert bytes are exactly the target's: Error(string) "no", not wrapped in CallFailed
+  const raw = await w.chain.send(K.carol, noisy, w.art.MockReceiver.abi, 'onERC721Received', [addr.bob, addr.bob, 1n, '0x'], { allowRevert: true });
+  assert.deepEqual(r.error, raw.error);
+  assert.equal(await w.read(account, 'AgentAccount', 'remaining', [s.a.address]), units(2));
+  assert.equal(await w.read(token, 'MockUSD8', 'allowance', [account, noisy]), 0n);
 });
 
 test('kinds: a transfer with data, a call to the token itself, and an unknown kind are refused', async () => {
@@ -168,18 +183,37 @@ test('the trust list: the owner sets and clears a validator; strangers and the z
   assert.equal(await w.read(account, 'AgentAccount', 'trustsValidator', [addr.validator]), false);
 });
 
-test('a session key cannot change the trust list, even with the account itself on its allowlist', async () => {
+test('a session key cannot change either trust list, even with the account itself on its allowlist', async () => {
   const s = await grant({ allow: [account] });
+  // the call reaches setTrustedValidator / setTrustedWorker with msg.sender = the account, not the owner: the
+  // account's own NotOwner, re-raised unchanged
   const data = encodeFunctionData({ abi: w.art.AgentAccount.abi, functionName: 'setTrustedValidator', args: [addr.carol, true] });
-  const r = await w.reverts(act(s, { kind: KIND_CALL, target: account, amount: 0n, data }), 'CallFailed');
-  // the call reaches setTrustedValidator with msg.sender = the account, not the owner
-  assert.equal(decodeErrorResult({ abi: w.art.AgentAccount.abi, data: r.error.args[0] }).errorName, 'NotOwner');
+  await w.reverts(act(s, { kind: KIND_CALL, target: account, amount: 0n, data }), 'NotOwner');
   assert.equal(await w.read(account, 'AgentAccount', 'trustsValidator', [addr.carol]), false);
-  // and the same for the owner's own execute
-  const viaExec = encodeFunctionData({ abi: w.art.AgentAccount.abi, functionName: 'execute', args: [account, 0n, data] });
-  const r2 = await w.reverts(act(s, { kind: KIND_CALL, target: account, amount: 0n, data: viaExec }), 'CallFailed');
-  assert.equal(decodeErrorResult({ abi: w.art.AgentAccount.abi, data: r2.error.args[0] }).errorName, 'NotOwner');
+  const worker = encodeFunctionData({ abi: w.art.AgentAccount.abi, functionName: 'setTrustedWorker', args: [3n, true] });
+  await w.reverts(act(s, { kind: KIND_CALL, target: account, amount: 0n, data: worker }), 'NotOwner');
+  assert.equal(await w.read(account, 'AgentAccount', 'trustsWorker', [3n]), false);
+  // and the same through the owner's own execute
+  for (const d of [data, worker]) {
+    const viaExec = encodeFunctionData({ abi: w.art.AgentAccount.abi, functionName: 'execute', args: [account, 0n, d] });
+    await w.reverts(act(s, { kind: KIND_CALL, target: account, amount: 0n, data: viaExec }), 'NotOwner');
+  }
   assert.equal(await w.read(account, 'AgentAccount', 'trustsValidator', [addr.carol]), false);
+  assert.equal(await w.read(account, 'AgentAccount', 'trustsWorker', [3n]), false);
+  assert.equal(await w.read(account, 'AgentAccount', 'remaining', [s.a.address]), units(2));
+});
+
+test('the worker list: the owner trusts and stops trusting a worker agent id; strangers are refused', async () => {
+  assert.equal(await w.read(account, 'AgentAccount', 'trustsWorker', [2n]), false);
+  const r = await w.ok(w.send(K.owner, account, 'AgentAccount', 'setTrustedWorker', [2n, true]));
+  assert.deepEqual(w.ev(r, 'WorkerTrustSet')[0].args, { workerAgentId: 2n, trusted: true });
+  assert.equal(await w.read(account, 'AgentAccount', 'trustsWorker', [2n]), true);
+  assert.equal(await w.read(account, 'AgentAccount', 'trustsWorker', [3n]), false);
+  await w.reverts(w.send(K.stranger, account, 'AgentAccount', 'setTrustedWorker', [3n, true], { allowRevert: true }), 'NotOwner');
+  assert.equal(await w.read(account, 'AgentAccount', 'trustsWorker', [3n]), false);
+  const off = await w.ok(w.send(K.owner, account, 'AgentAccount', 'setTrustedWorker', [2n, false]));
+  assert.deepEqual(w.ev(off, 'WorkerTrustSet')[0].args, { workerAgentId: 2n, trusted: false });
+  assert.equal(await w.read(account, 'AgentAccount', 'trustsWorker', [2n]), false);
 });
 
 test('owner execute: runs any call, refuses strangers, bubbles a failing call', async () => {

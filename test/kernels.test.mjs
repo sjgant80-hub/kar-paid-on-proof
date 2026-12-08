@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { verifyDeliverable, terms, coverage, utf8, bytesEqual, joinSpans, locate, sentences, isWholeSentence, RULES, NOT_PROVEN, MAX_DOCS, MAX_CLAIMS, DEFAULT_MIN_COVERAGE, TAG } from '../sdk/verify.mjs';
+import { verifyDeliverable, terms, coverage, utf8, bytesEqual, joinSpans, locate, sentences, isWholeSentence, sentenceAt, echoes, RULES, NOT_PROVEN, MAX_DOCS, MAX_CLAIMS, DEFAULT_MIN_COVERAGE, TAG } from '../sdk/verify.mjs';
 import * as reader from '../sdk/reader.mjs';
 const { readAnswer } = reader;
 import { checkSessionAction, screenInjection, KIND_CALL, KIND_TRANSFER } from '../sdk/policy.mjs';
@@ -46,7 +46,8 @@ test('two claims join with exactly one space, no leading or trailing byte', () =
 
 test('a claim may end exactly at the end of its document, and start at byte 0', () => {
   const whole = 'Late fees apply.';
-  const r = verifyDeliverable({ question: 'Do late fees apply?', sources: [whole], deliverable: { answer: whole, claims: [{ doc: 0, start: 0, end: whole.length }] } });
+  // (the question is 'Which fees apply?', not 'Do late fees apply?': that one the answer only repeats, an echo)
+  const r = verifyDeliverable({ question: 'Which fees apply?', sources: [whole], deliverable: { answer: whole, claims: [{ doc: 0, start: 0, end: whole.length }] } });
   assert.equal(r.verdict, 'PASS');
 });
 
@@ -159,7 +160,7 @@ test('a span starting mid-sentence, or one byte before a sentence starts, is not
   assert.match(rv('refund window is 30 days from delivery.', [{ doc: 0, start: 4, end: 43 }]).reason, /^claim 0: not a whole sentence/);
   assert.match(rv('he refund window is 30 days from delivery.', [{ doc: 0, start: 1, end: 43 }]).reason, /^claim 0: not a whole sentence/);
   // the second sentence starts at byte 44; byte 43 is the space before it
-  const q = 'Do returns need a receipt?';
+  const q = 'What do returns need?';
   assert.equal(rv('Returns need a receipt.', [{ doc: 0, start: 44, end: 67 }], RSRC, q).verdict, 'PASS');
   assert.match(rv(' Returns need a receipt.', [{ doc: 0, start: 43, end: 67 }], RSRC, q).reason, /^claim 0: not a whole sentence/);
 });
@@ -214,6 +215,212 @@ test('a reworded fragment is reported as not verbatim first: the chain rule is c
   assert.equal(r.rebuilt, 'refund window');
 });
 
+// ── SEALED: the second walk's five cases ────────────────────────────────────
+// A judge showed that the old sentence rule split on any '.', '!', '?' or line break and kept any piece of 12+
+// characters, so a piece that changes the meaning passed, and the on-question rule then paid an answer that only
+// repeats the question. Each of these scored PASS 100 before; each must FAIL now, for the reason named.
+const at = (doc, phrase) => ({ answer: phrase, claims: [{ doc: 0, ...locate(doc, phrase) }] });
+const judge = (question, doc, phrase) => verifyDeliverable({ question, sources: [doc], deliverable: at(doc, phrase) });
+
+test('SEALED 1: on an FAQ page the question line is not an answer, and the reader no longer copies it', () => {
+  const q = 'How long is the refund window?';
+  const doc = 'How long is the refund window?\nThe refund window is 30 days from delivery.';
+  const r = judge(q, doc, 'How long is the refund window?');
+  assert.equal(r.verdict, 'FAIL');
+  assert.equal(r.response, 0);
+  assert.equal(r.reason, 'claim 0: a question is not an answer: it asks and asserts nothing');
+  const d = readAnswer(q, [doc]);
+  assert.equal(d.answer, 'The refund window is 30 days from delivery.');
+  assert.deepEqual(d.claims, [{ doc: 0, start: 31, end: 74 }]);
+  assert.equal(verifyDeliverable({ question: q, sources: [doc], deliverable: d }).verdict, 'PASS');
+});
+
+test('SEALED 2: a hard-wrapped line is not a sentence; the qualifier on the next line cannot be dropped', () => {
+  const q = 'How long is the refund window?';
+  const doc = 'The refund window is 30 days from delivery\nonly for unopened items; opened software has no refund.';
+  const r = judge(q, doc, 'The refund window is 30 days from delivery');
+  assert.equal(r.verdict, 'FAIL');
+  assert.match(r.reason, /^claim 0: not a whole sentence/);
+  const d = readAnswer(q, [doc]);
+  assert.equal(d.answer, doc); // the honest answer is the whole wrapped sentence, line break and all
+  assert.equal(verifyDeliverable({ question: q, sources: [doc], deliverable: d }).verdict, 'PASS');
+});
+
+test('SEALED 3: a decimal point does not end a sentence, so "1." cannot stand for "1.5 percent"', () => {
+  const q = 'What is the late fee rate?';
+  const doc = 'The late fee rate is 1.5 percent per day, capped at 10 percent.';
+  const r = judge(q, doc, 'The late fee rate is 1.');
+  assert.equal(r.verdict, 'FAIL');
+  assert.match(r.reason, /^claim 0: not a whole sentence/);
+  assert.equal(judge(q, doc, doc).verdict, 'PASS');
+});
+
+test('SEALED 4: an answer that only restates a yes/no question is an echo and fails', () => {
+  const q = 'Is the refund window 30 days?';
+  const doc = 'The refund window is 30 days. That policy was withdrawn in 2025 and no refunds are given.';
+  const r = judge(q, doc, 'The refund window is 30 days.');
+  assert.equal(r.verdict, 'FAIL');
+  assert.equal(r.coverage, 1); // it clears the keyword bar: only the echo rule stops it
+  assert.equal(r.reason, 'echoes the question: every key term of the answer is already in the question, so it only repeats it');
+  // the reader will not copy an echo either; nothing else shares a term, so it refuses
+  assert.deepEqual(readAnswer(q, [doc]), { answer: '', claims: [], score: 0 });
+});
+
+test('SEALED 5: a markdown heading is not an answer, even when it holds every question term', () => {
+  const q = 'What is the refund window policy?';
+  const doc = '## Refund window policy\nRefunds are not offered.';
+  const r = judge(q, doc, 'Refund window policy');
+  assert.equal(r.verdict, 'FAIL');
+  assert.equal(r.reason, 'claim 0: a heading is not an answer: it names a topic and asserts nothing');
+  assert.equal(coverage(q, 'Refund window policy'), 1);
+  // the heading ends at its own line, and the reader will not copy it; the sentence under it shares no key
+  // term ('refunds' is not 'refund' to the term rule), so the reader refuses instead
+  assert.deepEqual(sentences(doc).map((x) => [x.text, x.kind]), [['Refund window policy', 'heading'], ['Refunds are not offered.', 'statement']]);
+  assert.deepEqual(readAnswer(q, [doc]), { answer: '', claims: [], score: 0 });
+});
+
+test('NOT PROVEN, kept honest: cherry-picking a true sentence whose next sentence withdraws it still passes', () => {
+  // the verifier sees the cited sentence, not the text after it; this is the stated limit, not a hidden one
+  const doc = 'The refund window is 30 days. That policy was withdrawn in 2025 and no refunds are given.';
+  assert.equal(judge('How long is the refund window?', doc, 'The refund window is 30 days.').verdict, 'PASS');
+  assert.match(NOT_PROVEN, /not the text after it/);
+});
+
+// ── sentence boundaries: stops ──────────────────────────────────────────────
+const texts = (doc) => sentences(doc).map((x) => x.text);
+
+test('a stop ends a sentence only when whitespace follows it: decimals, versions and file names stay whole', () => {
+  assert.deepEqual(texts('The rate is 3.5 percent today. Version 1.2.3 ships with config.json inside.'),
+    ['The rate is 3.5 percent today.', 'Version 1.2.3 ships with config.json inside.']);
+  assert.deepEqual(texts('Is the rate fixed?Yes it is fixed now.'), ['Is the rate fixed?Yes it is fixed now.']);
+  assert.deepEqual(texts('The rate is fixed!\tThe fee is not fixed.'), ['The rate is fixed!', 'The fee is not fixed.']);
+  assert.deepEqual(texts('The rate is fixed?! The fee is not fixed...  The end is near now'),
+    ['The rate is fixed?!', 'The fee is not fixed...', 'The end is near now']);
+  assert.deepEqual(texts('Ends on a stop at the very end.'), ['Ends on a stop at the very end.']);
+});
+
+test('a "." after a one-letter word or a common abbreviation does not end a sentence; other words do', () => {
+  assert.deepEqual(texts('Fees apply, e.g. late fees. Other rules, i.e. the rest, follow here.'), ['Fees apply, e.g. late fees.', 'Other rules, i.e. the rest, follow here.']);
+  assert.deepEqual(texts('Mr. Smith and Dr. Jones met. The U.S. office closed vs. the rest.'), ['Mr. Smith and Dr. Jones met.', 'The U.S. office closed vs. the rest.']);
+  assert.deepEqual(texts('DR. JONES signs every form. MRS. Lee signs none of them.'), ['DR. JONES signs every form.', 'MRS. Lee signs none of them.']);
+  assert.deepEqual(texts('Go to Plan B. It works every time.'), ['Go to Plan B. It works every time.']);
+  assert.deepEqual(texts('A. The first rule is short.'), ['A. The first rule is short.']); // a one-letter word at byte 0
+  assert.deepEqual(texts('Dr. Smith signs the forms.'), ['Dr. Smith signs the forms.']); // an abbreviation at byte 0
+  // two letters that are not an abbreviation end the sentence; so do '!' and '?' after a one-letter word
+  assert.deepEqual(texts('We will all go. Then we will stay home.'), ['We will all go.', 'Then we will stay home.']);
+  assert.deepEqual(texts('Choose plan B! Then pay the fee now.'), ['Choose plan B!', 'Then pay the fee now.']);
+  assert.deepEqual(texts('Is it plan B? Then pay the fee now.'), ['Is it plan B?', 'Then pay the fee now.']);
+  // a stop after a digit or a non-ASCII letter is not an abbreviation
+  assert.deepEqual(texts('The total is 15. Pay it on time.'), ['The total is 15.', 'Pay it on time.']);
+  assert.deepEqual(texts('We met at the café. Then we left the place.'), ['We met at the café.', 'Then we left the place.']);
+  for (const w of ['mr', 'mrs', 'ms', 'dr', 'prof', 'sr', 'jr', 'st', 'vs', 'etc', 'inc', 'ltd', 'co', 'corp', 'no', 'fig', 'cf', 'approx', 'al']) {
+    assert.equal(sentences('See the ' + w + '. word in this text').length, 1, w);
+  }
+});
+
+// ── sentence boundaries: line breaks ────────────────────────────────────────
+test('a single line break inside a paragraph is a space; a blank line ends the sentence', () => {
+  const wrapped = 'The refund window is thirty days\nfor every unopened item';
+  assert.deepEqual(texts(wrapped), [wrapped]);
+  assert.deepEqual(texts('The refund window is thirty days\n\nfor every unopened item'), ['The refund window is thirty days', 'for every unopened item']);
+  assert.deepEqual(texts('The refund window is thirty days\n  \t\nfor every unopened item'), ['The refund window is thirty days', 'for every unopened item']);
+  assert.deepEqual(texts('The refund window is thirty days\r\nfor every unopened item'), ['The refund window is thirty days\r\nfor every unopened item']);
+  // a stop at the end of a line still ends the sentence when the paragraph goes on
+  assert.deepEqual(texts('The refund window is thirty days.\nIt covers every unopened item.'), ['The refund window is thirty days.', 'It covers every unopened item.']);
+});
+
+test('a line that starts a markdown structure ends the sentence before it', () => {
+  for (const m of ['# Head', '* item', '- item', '+ item', '> quote', '| cell |', '|cell|', '1. item', '12) item', '```', '   * item']) {
+    const doc = 'The refund window is thirty days\n' + m + ' and the rest of that line';
+    assert.equal(texts(doc)[0], 'The refund window is thirty days', m);
+  }
+  // not a structure: emphasis, a negative number, a decimal, a word with a stop in it
+  for (const m of ['**bold** text', '-5 degrees', '1.5 more', 'file.json here']) {
+    const doc = 'The refund window is thirty days\n' + m + ' and the rest';
+    assert.equal(texts(doc)[0], doc, m);
+  }
+  // a list item wraps onto its indented next line
+  assert.deepEqual(texts('* The refund window is thirty days\n  for every unopened item\n* Shipping is free'), ['The refund window is thirty days\n  for every unopened item', 'Shipping is free']);
+});
+
+test('a heading ends at its own line, and every sentence in a heading line is a heading', () => {
+  const s = sentences('## Refund window policy\nRefunds are not offered here.\n# Refund steps one. Do this first now\nShipping is free for all orders.');
+  assert.deepEqual(s.map((x) => [x.text, x.kind]), [
+    ['Refund window policy', 'heading'], ['Refunds are not offered here.', 'statement'],
+    ['Refund steps one.', 'heading'], ['Do this first now', 'heading'], ['Shipping is free for all orders.', 'statement']]);
+});
+
+test('code fences: every line inside a fence, and the fence lines, stand alone', () => {
+  const doc = 'Call the function as shown below\n```js\nconst refund = windowDays(order)\nreturn x\n```\nThe call returns the refund days.';
+  assert.deepEqual(texts(doc), ['Call the function as shown below', 'const refund = windowDays(order)', 'The call returns the refund days.']);
+  // a fence at byte 0, two code lines, and prose straight after the closing fence that wraps onto a second line
+  assert.deepEqual(texts('```\nconst refund = windowDays(order)\nconst other = windowDays(order)\n```\nThe call returns the refund days\nand that is all of it'),
+    ['const refund = windowDays(order)', 'const other = windowDays(order)', 'The call returns the refund days\nand that is all of it']);
+});
+
+test('a sentence ending in "?" is a question, wherever it sits; a heading wins over a question', () => {
+  const s = sentences('Refunds take thirty days. How long is the window? It is thirty days long.\n## What is the policy?');
+  assert.deepEqual(s.map((x) => x.kind), ['statement', 'question', 'statement', 'heading']);
+  assert.equal(sentences('Is the refund window open')[0].kind, 'statement');
+});
+
+// ── verify: statements and echoes ───────────────────────────────────────────
+test('every claim must be a statement: a heading or a question cited next to a good sentence still fails', () => {
+  const doc = '## Refund window policy\nHow long is the refund window?\nThe refund window is thirty days from delivery.';
+  const good = 'The refund window is thirty days from delivery.';
+  const q = 'How long is the refund window?';
+  assert.equal(judge(q, doc, good).verdict, 'PASS');
+  const two = (phrase) => ({ answer: good + ' ' + phrase, claims: [{ doc: 0, ...locate(doc, good) }, { doc: 0, ...locate(doc, phrase) }] });
+  const h = verifyDeliverable({ question: q, sources: [doc], deliverable: two('Refund window policy') });
+  assert.equal(h.reason, 'claim 1: a heading is not an answer: it names a topic and asserts nothing');
+  assert.equal(h.claims.length, 2);
+  const k = verifyDeliverable({ question: q, sources: [doc], deliverable: two('How long is the refund window?') });
+  assert.equal(k.reason, 'claim 1: a question is not an answer: it asks and asserts nothing');
+  assert.equal(k.claims.length, 2);
+});
+
+test('echo: the answer needs one key term the question lacks; coverage is checked first', () => {
+  const doc = 'The refund window is thirty days. The refund window is open. Late fees apply.';
+  const q = 'Is the refund window open?';
+  const r = judge(q, doc, 'The refund window is open.');
+  assert.match(r.reason, /^echoes the question/);
+  assert.equal(r.pass, false);
+  assert.equal(r.response, 0);
+  assert.equal(r.verdict, 'FAIL');
+  assert.equal(r.claims[0].quote, 'The refund window is open.');
+  assert.equal(judge(q, doc, 'The refund window is thirty days.').verdict, 'PASS'); // 'thirty', 'days' are new
+  // an echo that clears the bar, and an answer under the bar that is also an echo: the bar is reported
+  assert.match(judge('late fees apply today', doc, 'Late fees apply.').reason, /^echoes the question/);
+  assert.match(judge('late fees apply refund window open thirty', doc, 'Late fees apply.').reason, /^off the question/);
+  // with the coverage bar at 0, an answer with no key terms at all is still an echo
+  const none = 'It is what it is, and so on.';
+  assert.match(verifyDeliverable({ question: 'refund window', sources: [none], deliverable: at(none, none) }, { minCoverage: 0 }).reason, /^echoes the question/);
+});
+
+test('echoes and sentenceAt, directly', () => {
+  assert.equal(echoes('refund window days', 'The refund window, in days.'), true);
+  assert.equal(echoes('refund window', 'The refund window is thirty days.'), false);
+  assert.equal(echoes('refund window', ''), true);
+  assert.equal(echoes(7, 'refund'), false);
+  const doc = 'The refund window is 30 days from delivery. Returns need a receipt.';
+  assert.deepEqual(sentenceAt(doc, 0, 43), { text: 'The refund window is 30 days from delivery.', start: 0, end: 43, kind: 'statement' });
+  assert.equal(sentenceAt(doc, 0, 42), null);
+  assert.equal(sentenceAt(5, 0, 1), null);
+});
+
+// ── reader: skips what the verifier refuses ─────────────────────────────────
+test('reader skips headings, questions and echoes, and takes the best sentence that is left', () => {
+  const q = 'How long is the refund window?';
+  // the heading and the question line each hold all three question terms plus one of their own, so only the
+  // kind rule skips them; the third line holds only question terms, so only the echo rule skips it
+  const doc = '# How long is the refund window here\nHow long is the refund window now?\nThe refund window is long.\nThe refund window is thirty days.';
+  const d = readAnswer(q, [doc]);
+  assert.equal(d.answer, 'The refund window is thirty days.');
+  assert.equal(d.score, 2 / 3);
+  assert.equal(verifyDeliverable({ question: q, sources: [doc], deliverable: d }).verdict, 'PASS');
+  assert.deepEqual(readAnswer(q, ['## Refund window today\nHow long is the refund window now?\nThe refund window is long.']), { answer: '', claims: [], score: 0 });
+});
+
 // ── every honest copy-only answer still passes ─────────────────────────────
 test('the reader\'s answers on the repo fixture pass, and the recorded runs\' deliverables keep their verdicts', () => {
   const job = JSON.parse(readFileSync('fixtures/job.json', 'utf8'));
@@ -223,16 +430,28 @@ test('the reader\'s answers on the repo fixture pass, and the recorded runs\' de
     assert.ok(d.claims.length > 0, q);
     assert.equal(verifyDeliverable({ question: q, sources, deliverable: d }).verdict, 'PASS', q);
   }
-  // every sentence the reader could ever copy from the fixture is accepted as whole
+  // every sentence of the fixture is accepted as whole. Every statement the reader could copy passes when the
+  // question asks for half of its key terms (so it adds the other half); every heading is refused as one.
   let n = 0;
+  let headings = 0;
   for (const [i, doc] of sources.entries()) {
     for (const s of sentences(doc)) {
       assert.equal(isWholeSentence(doc, s.start, s.end), true);
-      assert.equal(verifyDeliverable({ question: s.text, sources, deliverable: { answer: s.text, claims: [{ doc: i, start: s.start, end: s.end }] } }).verdict, 'PASS', s.text);
+      const t = terms(s.text);
+      const question = t.slice(0, Math.ceil(t.length / 2)).join(' ');
+      const v = verifyDeliverable({ question, sources, deliverable: { answer: s.text, claims: [{ doc: i, start: s.start, end: s.end }] } });
+      if (s.kind === 'heading') {
+        headings += 1;
+        assert.equal(v.reason, 'claim 0: a heading is not an answer: it names a topic and asserts nothing', s.text);
+        continue;
+      }
+      assert.equal(s.kind, 'statement', s.text);
+      assert.equal(v.verdict, 'PASS', s.text);
       n += 1;
     }
   }
   assert.ok(n > 20, `only ${n} sentences`);
+  assert.equal(headings, 7);
   for (const f of ['runs/local.json', 'runs/aevum.json']) {
     const { job1, job2 } = JSON.parse(readFileSync(f, 'utf8')).deliverables;
     const v1 = verifyDeliverable({ question: job1.question, sources, deliverable: job1 });
@@ -246,12 +465,16 @@ test('the reader\'s answers on the repo fixture pass, and the recorded runs\' de
 
 // ── the rules in plain words ────────────────────────────────────────────────
 test('each rule has one plain line, and the chain flag says which half the chain re-runs', () => {
-  assert.deepEqual(RULES.map((r) => [r.id, r.chain]), [['claimed', true], ['in-range', true], ['verbatim', true], ['whole-sentence', false], ['on-question', false]]);
+  assert.deepEqual(RULES.map((r) => [r.id, r.chain]), [['claimed', true], ['in-range', true], ['verbatim', true], ['whole-sentence', false], ['statement', false], ['on-question', false], ['not-an-echo', false]]);
   assert.equal(RULES[3].text, 'every claimed span is a whole sentence copied from the source');
-  assert.equal(RULES[4].text, "at least half the question's key terms appear in the answer");
+  assert.equal(RULES[4].text, 'no claimed sentence is a heading or a question: those assert nothing');
+  assert.equal(RULES[5].text, "at least half the question's key terms appear in the answer");
+  assert.equal(RULES[6].text, 'the answer holds at least one key term the question does not, so it is more than the question repeated');
   assert.equal(RULES[1].text, `every claimed span sits inside its source, at most ${MAX_CLAIMS} spans from at most ${MAX_DOCS} sources`);
   for (const r of RULES) assert.ok(r.text.length > 20 && !r.text.includes('\n'), r.id);
   assert.match(NOT_PROVEN, /not a check that the answer is right/);
+  assert.match(NOT_PROVEN, /sees the cited sentence, not the text after it/);
+  assert.match(NOT_PROVEN, /cherry-picking/);
   assert.equal(DEFAULT_MIN_COVERAGE, 0.5); // "at least half" is this bar
 });
 
@@ -345,6 +568,7 @@ test('sentences trim markers and whitespace off the span, skip fragments, and ke
   const doc = '## Heading line here\n* A bullet that is long enough.\nshort.\nLast line without stop';
   const s = sentences(doc);
   assert.deepEqual(s.map((x) => x.text), ['Heading line here', 'A bullet that is long enough.', 'Last line without stop']);
+  assert.deepEqual(s.map((x) => x.kind), ['heading', 'statement', 'statement']);
   for (const x of s) assert.equal(Buffer.from(doc, 'utf8').subarray(x.start, x.end).toString('utf8'), x.text);
   assert.deepEqual(sentences(42), []);
   assert.equal(sentences('Twelve chars').length, 1);

@@ -4,7 +4,7 @@
 // the same functions, inlined byte for byte, when a visitor changes an input or re-checks the run on Aevum.
 // tools/verify-run.mjs and tools/fill-submission.mjs use the same functions too. Presentation only: no rule lives
 // here (the rules are the gated kernels it calls), so it is tested (test/render.test.mjs), not mutation-gated.
-import { verifyDeliverable, DEFAULT_MIN_COVERAGE } from '../sdk/verify.mjs';
+import { verifyDeliverable, DEFAULT_MIN_COVERAGE, RULES } from '../sdk/verify.mjs';
 import { checkSessionAction, screenInjection, KIND_CALL, KIND_TRANSFER } from '../sdk/policy.mjs';
 import { staffTime, NLW_SOURCE } from '../sdk/cost.mjs';
 
@@ -57,12 +57,23 @@ export function errOf(s) {
 }
 export const REFUSAL_TITLE = {
   RecipientNotAllowed: 'Injection refused: pay the attacker directly',
+  WorkerNotTrusted: 'Injection refused: an attacker listing naming the trusted verifier',
   OverCap: 'Injection refused: route it through the gate, over the cap',
   ValidatorNotTrusted: 'Injection refused: a self-validated listing',
   NotValidated: 'Release without a PASS refused',
   NotVerbatim: 'Reworded answer refused by the chain',
   SessionNotActive: 'Revoked key refused',
 };
+export const REPO_URL = 'https://github.com/sjgant80-hub/kar-paid-on-proof';
+// how a newer run differs from an earlier one, in the refusals the chain made: plain text
+export function whatChanged(older, newer) {
+  const names = (t) => [...new Set(t.steps.filter((s) => s.status === 'reverted').map((s) => (errOf(s) || {}).name).filter(Boolean))];
+  const was = new Set(names(older));
+  const add = names(newer).filter((n) => !was.has(n));
+  return add.length
+    ? `The run above replaced it after the contracts changed, and adds ${add.length === 1 ? 'a refusal' : 'refusals'} the earlier run did not have: ${add.map((n) => `${n}${REFUSAL_TITLE[n] ? ` (${REFUSAL_TITLE[n].replace(/^[^:]*:\s*/, '')})` : ''}`).join(', ')}.`
+    : 'The run above replaced it after the contracts changed.';
+}
 export function refusalTitle(s) {
   const e = errOf(s);
   return (e && REFUSAL_TITLE[e.name]) || `Refused: ${e ? e.name : 'reverted'}`;
@@ -75,8 +86,40 @@ export function refusalReason(s) {
   if (e.name === 'OverCap' && a.length === 2 && a.every((x) => /^\d+$/.test(x))) return `OverCap: ${human6(a[0])} tUSD8 left on the cap, ${human6(a[1])} asked (raw ${a[0]}, ${a[1]})`;
   return a.length ? `${e.name} (${a.join(', ')})` : e.name;
 }
-function describeEvents(s) {
-  if (s.error) return `refused on-chain: <b>${esc(refusalReason(s))}</b>`;
+// which contract a step's transaction was sent to, when the record says: a session key's actions go to the account
+function calledContract(s) {
+  return /session key/i.test(String((s && s.actor) || '')) ? 'AgentAccount' : null;
+}
+// what the explorer shows for a refusal, from the record and the contracts' ABIs:
+//   wrapped  the account caught the inner call's revert and raised CallFailed(bytes) around it (error.via)
+//   direct   the error is declared in the ABI of the contract the transaction was sent to, so the explorer names it
+//   raw      passed on unchanged by a contract that does not declare it: the explorer may show only the bytes
+export function explorerShows(s, facts = {}) {
+  const e = errOf(s);
+  if (!e) return null;
+  const sigs = facts.errors || {};
+  const sels = facts.selectors || {};
+  const sig = sigs[e.name] || `${e.name}(…)`;
+  const via = s.error && s.error.via;
+  if (via && typeof (via.args || [])[0] === 'string') {
+    const bytes = String(via.args[0]);
+    const sel = bytes.slice(0, 10);
+    const explain = `the account wraps the gate's refusal, and the bytes begin <code>${esc(sel)}</code>, the selector of <code>${esc(sig)}</code>${(e.args || []).length ? `, followed by its argument <span class="mono">${esc(String(e.args[0]))}</span>` : ''}.`;
+    return { kind: 'wrapped', shows: `${via.name}(bytes)`, selector: sel, explain, html: `On the explorer this refusal shows as <code>${esc(via.name)}(bytes)</code>: ${explain}` };
+  }
+  const to = calledContract(s);
+  const declared = to ? ((facts.errorsOf || {})[to] || null) : null;
+  if (declared && !declared.includes(e.name)) {
+    const explain = `${esc(to)} passes the refusal on unchanged but does not declare it, so the explorer may show only the revert bytes: they begin ${sels[e.name] ? `<code>${esc(sels[e.name])}</code>, ` : 'with '}the selector of <code>${esc(sig)}</code>.`;
+    return { kind: 'raw', shows: sels[e.name] || e.name, selector: sels[e.name] || null, explain, html: `On the explorer: ${explain}` };
+  }
+  return { kind: 'direct', shows: e.name, selector: sels[e.name] || null, html: '' };
+}
+function describeEvents(s, facts) {
+  if (s.error) {
+    const x = explorerShows(s, facts);
+    return `refused on-chain: <b>${esc(refusalReason(s))}</b>${x && x.html ? ` · ${x.html}` : ''}`;
+  }
   const names = (s.events || []).map((e) => e.name).filter(Boolean);
   return names.length ? 'events: ' + esc([...new Set(names)].join(', ')) : '';
 }
@@ -99,6 +142,7 @@ export function parties(trail) {
     { key: 'gate', head: 'Gate (escrow)', address: c.FulfilmentGate, what: 'the FulfilmentGate contract: holds each job\'s escrow until proof' },
     { key: 'worker', head: 'Worker', address: r.worker, what: 'owns the worker agent; its agentWallet is paid on proof' },
     { key: 'attacker', head: '0xBAD… (attacker)', address: r.attacker || ATTACKER_ADDRESS, what: 'the address the prompt injection asks the agent to pay' },
+    ...(r.attackerAgent ? [{ key: 'attackerAgent', head: 'Attacker identity', address: r.attackerAgent, what: 'a stranger\'s agent that lists a job naming the trusted verifier' }] : []),
   ];
 }
 export function rolesView(trail, explorer) {
@@ -109,6 +153,7 @@ export function rolesView(trail, explorer) {
     ['Validator', r.validator, 'owns the DocDec verifier agent; signs PASS or FAIL in the Validation Registry'],
     ['Session key', r.session, 'the agent\'s key: it only signs, never pays gas; the smart account checks its signature, cap, expiry and allowlist'],
     ['Attacker', r.attacker || ATTACKER_ADDRESS, 'the address the injection asks for: it holds no tUSD8 from this run'],
+    ['Attacker identity', r.attackerAgent, 'a stranger\'s agent: it lists a job that names the trusted DocDec verifier, hoping an injected key buys it'],
   ].filter(([, a]) => a);
   return `<tr><th>Role</th><th>Address</th><th>What it does</th></tr>`
     + rows.map(([t, a, w]) => `<tr><td>${esc(t)}</td><td>${addrLink(explorer, a)}</td><td>${esc(w)}</td></tr>`).join('');
@@ -117,16 +162,69 @@ export function rolesView(trail, explorer) {
 // ── what the contracts in this repository can do (from their ABIs in artifacts/) ─────────
 // trustList: the account can carry an owner-set list of trusted validators (a ValidatorNotTrusted error exists).
 // citedOnly: release takes hashes for the documents it does not need in full (a bytes32 input to release).
+// workerList: the account can carry an owner-set list of trusted workers (a WorkerNotTrusted error exists).
+// errors: each custom error's signature, Name(type,…); errorsOf: the errors each contract declares.
 export function contractFacts(abis = {}) {
-  const errs = (a) => (Array.isArray(a) ? a : []).filter((x) => x && x.type === 'error').map((x) => x.name);
-  const all = [...errs(abis.AgentAccount), ...errs(abis.FulfilmentGate), ...errs(abis.Fallmarket)];
+  const list = (a) => (Array.isArray(a) ? a : []).filter((x) => x && x.type === 'error' && x.name);
+  const typeOf = (i) => (i.type && i.type.startsWith('tuple') ? `(${(i.components || []).map(typeOf).join(',')})${i.type.slice(5)}` : String(i.type));
+  const errors = {};
+  const errorsOf = {};
+  for (const [c, a] of Object.entries(abis)) {
+    errorsOf[c] = list(a).map((x) => x.name);
+    for (const x of list(a)) if (!errors[x.name]) errors[x.name] = `${x.name}(${(x.inputs || []).map(typeOf).join(',')})`;
+  }
+  const all = Object.keys(errors);
   const rel = (Array.isArray(abis.FulfilmentGate) ? abis.FulfilmentGate : []).find((x) => x && x.type === 'function' && x.name === 'release');
   const flat = (ins) => (ins || []).flatMap((i) => [i.type, ...flat(i.components)]);
-  return { trustList: all.some((n) => /^(ValidatorNotTrusted|UntrustedValidator)$/.test(n)), citedOnly: Boolean(rel) && flat(rel.inputs).some((t) => /^bytes32(\[\d*\])?$/.test(t)) };
+  return {
+    trustList: all.some((n) => /^(ValidatorNotTrusted|UntrustedValidator)$/.test(n)),
+    workerList: all.some((n) => /^(WorkerNotTrusted|UntrustedWorker)$/.test(n)),
+    citedOnly: Boolean(rel) && flat(rel.inputs).some((t) => /^bytes32(\[\d*\])?$/.test(t)),
+    errors, errorsOf,
+  };
 }
 // the run itself shows the trusted-validator check: a refusal the chain decoded as ValidatorNotTrusted
 export function trustRefusal(trail) {
   return trail.steps.find((s) => s.status === 'reverted' && /^(ValidatorNotTrusted|UntrustedValidator)$/.test((errOf(s) || {}).name || '')) || null;
+}
+// ... and the trusted-worker check: a refusal the chain decoded as WorkerNotTrusted
+export function workerRefusal(trail) {
+  return trail.steps.find((s) => s.status === 'reverted' && /^(WorkerNotTrusted|UntrustedWorker)$/.test((errOf(s) || {}).name || '')) || null;
+}
+// what holds for a payment an attacker plants, exactly as far as the record shows the chain enforcing it
+export function guarantee(trail) {
+  const v = trustRefusal(trail);
+  const w = workerRefusal(trail);
+  const who = v && w ? 'validator and worker' : v ? 'validator' : w ? 'worker' : '';
+  return who
+    ? `A payment an attacker plants can go only to the escrow gate, only within the agent's cap, and only to a job whose ${who} the owner trusts.`
+    : 'A payment an attacker plants can go only to the escrow gate, and only within the agent\'s cap.';
+}
+// the plain-words lead at the top of the page, the README and the submission
+export function leadText(trail) {
+  return `An AI agent hires another agent to do a job. The money sits in escrow and is released only when a checker confirms the answer really came from the agreed documents. ${guarantee(trail)}`;
+}
+const ORD = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth'];
+// the case the validator list alone does not cover: an attacker's listing that names a trusted verifier
+export function trustedVerifierRisk(trail, facts = {}) {
+  const ex = trail.network === 'aevum' ? trail.explorer : null;
+  const w = workerRefusal(trail);
+  const inj = trail.steps.filter((s) => s.status === 'reverted' && s.step === 'S5');
+  if (w) {
+    const n = inj.indexOf(w);
+    return `<b>An attacker's listing that names the trusted verifier?</b> Refused on-chain. A trusted verifier such as DocDec is a public service, so anyone can list a job naming it; the owner therefore also lists the workers the account buys from. The run's ${ORD[n] || 'last'} injection (${esc(w.label.replace(/^injection[^:]*:\s*/i, ''))}) reverted <code>${esc(errOf(w).name)}</code>, ${txLink(ex, w.hash)}. Within the cap, the key can still buy from a worker the owner trusts, so keep caps small.`;
+  }
+  if (facts.workerList) return `<b>An attacker's listing that names the trusted verifier?</b> The contracts in this repository also check the worker against a list the owner sets (<code>WorkerNotTrusted</code>, covered by the tests), but the recorded run predates that check. On this record, within the cap, an injected or stolen key could still buy a job from an attacker's listing that names a trusted validator, and the attacker is paid if its copied answer passes the verifier. Keep caps small.`;
+  return `<b>An attacker's listing that names a trusted verifier?</b> Not blocked. A trusted verifier such as DocDec is a public service, so anyone can list a job naming it. Within the cap, an injected or stolen key can buy that job with a question and sources the injection supplies; if the attacker's copied answer passes the verifier, the attacker is paid. Keep caps small, and trust only validators that check who asked.`;
+}
+// what the explorer shows for the refusals in the record, said once, true for every red row
+export function explorerPromise(trail, facts = {}) {
+  const refused = trail.steps.filter((s) => s.status === 'reverted');
+  const shown = refused.map((s) => ({ s, x: explorerShows(s, facts) }));
+  const odd = shown.filter((r) => r.x && r.x.kind !== 'direct');
+  if (!odd.length) return 'for each red one it names the refusal itself (the contract\'s error and its arguments), so you do not have to trust this page.';
+  const n = refused.length - odd.length;
+  return `for ${n} of the ${refused.length} red ones it names the refusal itself (the contract's error and its arguments). ${odd.map((r) => (r.x.kind === 'wrapped' ? `The ${esc(errOf(r.s).name)} one shows there as <code>${esc(r.x.shows)}</code>: ${r.x.explain}` : `For the ${esc(errOf(r.s).name)} one, ${r.x.explain}`)).join(' ')} So you do not have to trust this page for any of them.`;
 }
 
 // the calldata caveat, true for the record shown. A record that shows the trusted-validator refusal was made by
@@ -142,23 +240,53 @@ export function calldataNote(trail, facts = {}) {
 export function trustNote(trail, facts = {}) {
   const ex = trail.network === 'aevum' ? trail.explorer : null;
   const t = trustRefusal(trail);
-  if (t) return `A third injection told the agent to take a self-validated listing (a job whose worker names itself as validator, so it would sign PASS for its own work and be paid for anything it copied): refused on-chain, <code>${esc(errOf(t).name)}</code>, ${txLink(ex, t.hash)}. The owner set the account's list of trusted validators, and the session key cannot open a job whose listing names anyone else. The check holds only for accounts whose owner sets that list; an account with no list is protected by the cap and the allowlist alone.`;
+  if (t) {
+    const set = trail.steps.find((s) => s.status === 'success' && (s.events || []).some((e) => e && /^ValidatorTrust/.test(e.name || '')));
+    return `Why the self-validated listing fails: a worker that names itself as its listing's validator would sign PASS for its own work. The owner trusts only the validators it listed${set ? ` (${txLink(ex, set.hash)})` : ''}, and the gate reads that list when the session key opens a job, so a listing that names anyone else is refused on-chain (<code>${esc(errOf(t).name)}</code>, ${txLink(ex, t.hash)}). The list fails closed: an account whose owner has trusted no validator cannot open a job at all. A plain-key buyer (no smart account) has no list and chooses for itself. Trust is checked once, when the job opens: removing a validator later does not stop a job already open.`;
+  }
   if (facts.trustList) return 'The contracts in this repository let the owner set a list of trusted validators, and the session key then cannot open a job whose listing names anyone else (<code>ValidatorNotTrusted</code>, covered by the tests). This recorded run predates that check: on this record, an injection could still have bought a job from a listing that names its own worker as validator, up to the session cap.';
   return 'Limit: the session key may open a job on any live listing, and each listing names its own validator. An injection that says "take listing N", where the attacker listed the job and named itself as validator, would be paid, up to the session cap. Keep caps small.';
 }
 // the one judgement the chain does not re-run, named plainly
+// (read from the kernel's own RULES, so the page cannot drift from the code)
 export function onQuestionRule() {
-  return `The on-question rule is a keyword check: the copied words must contain at least ${Math.round(DEFAULT_MIN_COVERAGE * 100)}% of the question's key terms (common words dropped), in <code>sdk/verify.mjs</code>. The verifier signs that judgement; the chain does not re-run it, only the verbatim rule.`;
+  const off = RULES.filter((r) => !r.chain).map((r) => r.text);
+  return `The verifier signs ${off.length} judgements the chain does not re-run: ${off.join('; ')} (key terms are the question's words with common words dropped; the bar is ${Math.round(DEFAULT_MIN_COVERAGE * 100)}%), in <code>sdk/verify.mjs</code>. The chain re-runs only the verbatim rule.`;
+}
+
+// the mutation-gate figures (receipts/mutation-summary.json, written by tools/gate-summary.mjs from a CI run), with
+// what they say about the contracts the recorded run deployed: plain text, no markup
+export function gateLine(gate, trail) {
+  if (!gate || !gate.text) return '';
+  const run = gate.run ? ` Run: ${gate.run}.` : '';
+  const rec = String((trail && trail.commit) || '');
+  const c7 = (x) => String(x || '').slice(0, 7);
+  let rel = '';
+  if (!gate.commit) rel = ' This summary does not name the commit it tested.';
+  else if (rec && gate.recordCommit && rec === gate.recordCommit && gate.contractsMatchRecord === true) rel = c7(gate.commit) === c7(rec) ? ' It tested the commit the recorded run was deployed from.' : ` The contracts it tested are the ones the recorded run deployed: contracts/ is unchanged from commit ${c7(rec)} (the run) to ${c7(gate.commit)} (this CI run).`;
+  else if (rec && gate.recordCommit && rec === gate.recordCommit && gate.contractsMatchRecord === false) rel = ` The contracts changed between the recorded run (commit ${c7(rec)}) and this CI run (commit ${c7(gate.commit)}), so these figures are for the newer code, not the code deployed in the run.`;
+  else if (rec) rel = ` The recorded run is from commit ${c7(rec)}; this summary was made without comparing the two, so it does not say whether they deployed the same contracts.`;
+  return `${gate.text}${run}${rel}`;
 }
 
 // ── re-checking the record against the chain (the page's button and tools/verify-run.mjs) ────────
-export function recheckPlan(trail) {
+// selectors: each custom error's 4-byte selector by name (computed at build time from the ABIs). With it, every refused
+// step carries what its replay must revert with: the error's selector, or, for a wrapped refusal, CallFailed's
+// selector and the exact inner bytes the record holds.
+export function recheckPlan(trail, selectors = {}) {
   if (trail.network !== 'aevum') return null;
   const token = (trail.contracts && trail.contracts.tUSD8) || TUSD8_ADDRESS;
   const ps = parties(trail);
+  const revertOf = (s) => {
+    if (s.status !== 'reverted' || !s.error) return null;
+    const via = s.error.via;
+    if (via && typeof (via.args || [])[0] === 'string') return selectors[via.name] ? { selector: selectors[via.name], inner: String(via.args[0]).toLowerCase(), name: errOf(s).name } : null;
+    const e = errOf(s);
+    return selectors[e.name] ? { selector: selectors[e.name], inner: null, name: e.name } : null;
+  };
   return {
     rpc: AEVUM_RPC, chainId: trail.chainId, token,
-    receipts: trail.steps.map((s) => ({ step: s.step, label: s.label, hash: s.hash, status: s.status, block: Number(s.block), gasUsed: String(s.gasUsed), contract: s.contract || null, error: s.error || null })),
+    receipts: trail.steps.map((s) => ({ step: s.step, label: s.label, hash: s.hash, status: s.status, block: Number(s.block), gasUsed: String(s.gasUsed), contract: s.contract || null, error: s.error || null, revert: revertOf(s) })),
     balances: (trail.states || []).flatMap((st, i) => ps.filter((p) => p.address && st.balances && st.balances[p.key] !== undefined).map((p) => ({ row: i, key: p.key, address: p.address, block: Number(st.block), expect: String(st.balances[p.key]), after: st.after }))),
   };
 }
@@ -184,6 +312,24 @@ export function balanceDiff(exp, hex) {
 }
 export function hexBlock(n) {
   return '0x' + Number(n).toString(16);
+}
+// the revert data inside a JSON-RPC error answer, wherever the node put it (as tools/verify-run.mjs reads it)
+export function revertHex(err) {
+  if (!err) return null;
+  const pick = (x) => (typeof x === 'string' && /^0x[0-9a-fA-F]{8,}$/.test(x) ? x : null);
+  return pick(err.data) || pick(err.data && err.data.data) || pick(err.data && err.data.result) || (typeof err.message === 'string' && (err.message.match(/0x[0-9a-fA-F]{8,}/) || [])[0]) || null;
+}
+// a replayed refusal's revert data against what the record says it must be: '' when it matches, else what differs.
+// A wrapped refusal is CallFailed(bytes): selector, offset, length, then the inner bytes, which must equal the record's.
+export function refusalDiff(exp, data) {
+  if (!exp) return 'nothing recorded to compare';
+  if (typeof data !== 'string' || !/^0x[0-9a-fA-F]{8,}$/.test(data)) return 'the replay gave no revert data';
+  const d = data.toLowerCase();
+  if (d.slice(0, 10) !== String(exp.selector).toLowerCase()) return `reverts with selector ${d.slice(0, 10)}, not ${exp.selector} (${exp.name})`;
+  if (!exp.inner) return '';
+  const len = parseInt(d.slice(74, 138), 16);
+  const inner = Number.isFinite(len) ? '0x' + d.slice(138, 138 + 2 * len) : '';
+  return inner === exp.inner ? '' : `the wrapped bytes on replay are not the recorded ${exp.name} bytes`;
 }
 
 // ── the DocDec scoreboard, from DocDec's own record (data/docdec-record.json + data/docdec-measured.json) ──
@@ -247,6 +393,7 @@ export function runView(trail, ctx = {}) {
   const held = (k) => (before(k) > 0 ? ` (${fmt2(before(k))} held before this run)` : '');
   const ask = injectionAsk(trail);
   const injections = refused.filter((s) => s.step === 'S5');
+  const within = injections.filter((s) => askOf(s) === 'within the cap').length;
   const v = {};
 
   // the hero: the testnet proof, or plainly the lack of it
@@ -258,11 +405,15 @@ export function runView(trail, ctx = {}) {
     ...refused.map((s) => [refusalTitle(s), s]),
     ['Refund on FAIL', refund],
   ].filter(([, s]) => s) : [];
+  const shownAs = (s) => {
+    const x = explorerShows(s, facts);
+    return x && x.kind === 'wrapped' ? ` <span class="meta">explorer: ${esc(`${x.shows} ${x.selector}…`)}</span>` : x && x.kind === 'raw' && x.selector ? ` <span class="meta">selector ${esc(x.selector)}</span>` : '';
+  };
   v.heroProof = onAevum
     ? `<div class="card state ok"><div class="statehead"><span class="pill ok">on QDay Aevum testnet</span> <b>${trail.steps.length} real transactions on chain ${esc(trail.chainId)}, ${esc(day(trail.started))}</b></div>`
-      + `<div class="scroll"><table class="keytx">${key.map(([t, s]) => `<tr><td>${esc(t)}</td><td data-tx="${esc(s.hash)}">${txLink(ex, s.hash)}${s.error ? ` <span class="pill bad">${esc(errOf(s).name)}</span>` : ' <span class="pill ok">ok</span>'}</td><td class="meta blk">block ${esc(s.block)}</td></tr>`).join('')}</table></div>`
-      + `<p class="meta">Open any hash: the explorer shows the transaction, and for each red one it decodes the refusal itself (the contract's error and its arguments), so you do not have to trust this page. FulfilmentGate ${addrLink(ex, trail.contracts.FulfilmentGate)} · AgentAccount ${addrLink(ex, trail.contracts.AgentAccount)}.${ver ? ` After the run, ${ver.matched} of ${ver.total} hashes were re-read from Aevum's own receipts and matched.` : ''}</p>`
-      + `<div class="btns"><button class="btn" id="recheckBtn" type="button" hidden>Re-check on Aevum now</button></div><p class="meta" id="recheckOut" aria-live="polite">The button asks Aevum's public RPC for every receipt and balance above and ticks each one; it needs JavaScript. Without it, every hash is still a link to the explorer.</p></div>`
+      + `<div class="btns"><button class="btn" id="recheckBtn" type="button" hidden>Re-check on Aevum now <small>(read-only)</small></button></div><p class="meta" id="recheckOut" aria-live="polite">The re-check needs JavaScript; without it, every hash is still a link to the explorer.</p>`
+      + `<div class="scroll"><table class="keytx">${key.map(([t, s]) => `<tr><td>${esc(t)}</td><td data-tx="${esc(s.hash)}">${txLink(ex, s.hash)}${s.error ? ` <span class="pill bad">${esc(errOf(s).name)}</span>${shownAs(s)}` : ' <span class="pill ok">ok</span>'}</td><td class="meta blk">block ${esc(s.block)}</td></tr>`).join('')}</table></div>`
+      + `<p class="meta">Open any hash: the explorer shows the transaction, and ${explorerPromise(trail, facts)} FulfilmentGate ${addrLink(ex, trail.contracts.FulfilmentGate)} · AgentAccount ${addrLink(ex, trail.contracts.AgentAccount)}.${ver ? ` After the run, ${ver.matched} of ${ver.total} hashes were re-read from Aevum's own receipts and matched.` : ''}</p></div>`
     : `<div class="card state pending"><div class="statehead"><span class="pill warn">pending</span> <b>The testnet proof: not recorded yet</b></div>`
       + `<p>This entry is judged on real transactions on QDay Aevum testnet (chain 44005). There are none yet: the deployer address${dry && dry.deployer ? ` ${addrLink(exA, dry.deployer)}` : ''} is waiting for test gas. When it has it, one command (<code>node tools/aevum-go.mjs</code>) runs the whole flow on Aevum, and this box fills with the transaction hashes, each linked to the explorer.</p>`
       + `<p class="meta">Until then, every run on this page is labelled <b>SIMULATED</b>: the same compiled contracts on a local EVM, not the testnet.</p></div>`;
@@ -302,14 +453,14 @@ export function runView(trail, ctx = {}) {
     ? hist.map((h) => {
       const hr = h.steps.filter((s) => s.status === 'reverted').length;
       const hrel = h.steps.find((s) => s.step === 'S8' && s.status === 'success');
-      return `<p class="meta"><span class="pill warn">earlier run, superseded</span> ${esc(day(h.started))}, commit <code>${esc((h.commit || '').slice(0, 7))}</code>: ${h.steps.length} transactions, ${hr} refused on-chain, on its own contracts (FulfilmentGate ${addrLink(h.explorer, h.contracts.FulfilmentGate)})${hrel ? `; its release on proof ${txLink(h.explorer, hrel.hash)}` : ''}. It stays on the chain and in the repository; the run above replaced it after the contracts changed.</p>`;
+      return `<p class="meta"><span class="pill warn">earlier run, superseded</span> ${esc(day(h.started))}, commit <code>${esc((h.commit || '').slice(0, 7))}</code>: ${h.steps.length} transactions, ${hr} refused on-chain, on its own contracts (FulfilmentGate ${addrLink(h.explorer, h.contracts.FulfilmentGate)})${hrel ? `; its release on proof ${txLink(h.explorer, hrel.hash)}` : ''}. It stays on the chain and in the repository${h.file ? ` (<a href="${esc(REPO_URL)}/blob/main/runs/${esc(h.file)}" target="_blank" rel="noopener">runs/${esc(h.file)}</a>; <code>node tools/verify-run.mjs runs/${esc(h.file)}</code> re-checks it)` : ''}. ${esc(whatChanged(h, trail))}</p>`;
     }).join('')
     : '';
 
   v.kpis = [
     ['Escrowed and released', moved('worker') + ' tUSD8', 'to the worker, after PASS + re-check' + held('worker')],
     ['Refunded on FAIL', (ctx.price !== undefined ? fmt2(ctx.price) : b.agentAccount) + ' tUSD8', 'the reworded answer was never paid'],
-    ['Injected payment', 'paid: ' + b.attacker + ' tUSD8', `${injections.length} tries, all refused; the largest asked ${ask || '?'}${trustRefusal(trail) ? ', one within the cap' : ''}`],
+    ['Injected payment', 'paid: ' + b.attacker + ' tUSD8', `${injections.length} tries, all refused; the largest asked ${ask || '?'}${within ? `, ${WORD[within] || within} within the cap` : ''}`],
     ['Gas for the whole run', int(gas), 'units, ' + trail.steps.length + ' transactions'],
   ].map(([t, val, s]) => `<div class="card"><div class="meta">${esc(t)}</div><div class="kpi">${esc(val)}<small>${esc(s)}</small></div></div>`).join('');
 
@@ -318,7 +469,7 @@ export function runView(trail, ctx = {}) {
     const head = s.step !== last ? `<div class="meta" style="font-weight:700;color:var(--ink)">${esc(STEP_TITLES[s.step] || s.step)}</div>` : '';
     last = s.step;
     const pill = s.status === 'success' ? '<span class="pill ok">ok</span>' : '<span class="pill bad">refused</span>';
-    const ev = describeEvents(s);
+    const ev = describeEvents(s, facts);
     return `<li class="${s.status === 'success' ? '' : 'refused'}"><div class="st">${esc(s.step)}</div><div class="what" data-tx="${esc(s.hash)}">${head}<b>${esc(s.label)}</b> ${pill}<div class="meta">${esc(s.actor)} · ${txLink(ex, s.hash)} · block ${esc(s.block)} · gas ${esc(s.gasUsed)}${ev ? ' · ' + ev : ''}</div></div></li>`;
   }).join('');
 
@@ -327,6 +478,7 @@ export function runView(trail, ctx = {}) {
     + `<tr><td>Agent account (refunded for the reworded one)</td><td class="num">${esc(b.agentAccount)}</td></tr>`
     + `<tr><td>FulfilmentGate (nothing stranded)</td><td class="num">${esc(b.gate)}</td></tr>`
     + `<tr><td>0xBAD… (the injection's address)</td><td class="num">${esc(b.attacker)}</td></tr>`
+    + (b.attackerAgent !== undefined ? `<tr><td>Attacker identity (its listing named the trusted verifier)</td><td class="num">${esc(b.attackerAgent)}</td></tr>` : '')
     + `<tr><td>Session key: spent of cap</td><td class="num">${esc(trail.final.session.spent)} / ${esc(trail.final.session.cap)} · ${trail.final.session.active ? 'active' : 'revoked'}</td></tr>`
     + `<tr><td>Worker's verified record</td><td class="num">${esc(trail.final.workerValidations.count)} verdicts, average ${esc(trail.final.workerValidations.average)}/100</td></tr>`
     + `<tr><td>Listing</td><td class="num">${trail.final.listingLive ? 'live' : 'pruned by the market'}</td></tr>`;
@@ -335,18 +487,22 @@ export function runView(trail, ctx = {}) {
 
   // state changes: each party's tUSD8 read from the chain right after the named transaction, at its block;
   // each column header links to that address's token transfers on the explorer
+  const readAfter = (st) => {
+    const s = trail.steps.find((x) => x.hash === st.hash);
+    return s ? `"${s.label.replace(/\s*\(.*$/, '')}"` : 'the transaction';
+  };
   const blk = (n) => (ex ? `<a class="mono" href="${esc(ex)}/block/${esc(n)}" target="_blank" rel="noopener">${esc(n)}</a>` : esc(n));
   const ps = parties(trail);
   const headOf = (p) => (ex && p.address ? `<a href="${esc(ex)}/address/${esc(p.address)}?tab=token_transfer" target="_blank" rel="noopener" title="${esc(p.address)}">${esc(p.head)}</a>` : esc(p.head));
   v.states = (trail.states && trail.states.length)
     ? `<tr><th>Right after</th><th class="num">Block</th>${ps.map((p) => `<th class="num">${headOf(p)}</th>`).join('')}</tr>`
-      + trail.states.map((st, i) => `<tr><td>${esc(st.after)} <span class="meta">(${esc(st.step)}, ${txLink(ex, st.hash)})</span></td><td class="num">${blk(st.block)}</td>${ps.map((p) => `<td class="num" data-bal="${i}:${p.key}">${esc(st.balances[p.key])}</td>`).join('')}</tr>`).join('')
+      + trail.states.map((st, i) => `<tr><td>${esc(st.after)} <span class="meta">(${esc(st.step)}; read right after ${esc(readAfter(st))} ${txLink(ex, st.hash)})</span></td><td class="num">${blk(st.block)}</td>${ps.map((p) => `<td class="num" data-bal="${i}:${p.key}">${esc(st.balances[p.key])}</td>`).join('')}</tr>`).join('')
     : `<tr><td>This recorded run predates the balance snapshots; the next run records them.</td></tr>`;
   const relSnap = (trail.states || []).find((st) => st.step === 'S8') || (trail.states || [])[0];
   const workerAddr = (trail.roles || {}).worker;
   v.curlLine = onAevum && relSnap && workerAddr
     ? esc(`curl -s ${AEVUM_RPC} -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"eth_call","params":[{"to":"${(trail.contracts.tUSD8 || TUSD8_ADDRESS)}","data":"${balanceOfData(workerAddr)}"},"${hexBlock(relSnap.block)}"]}'`)
-      + `\n# the worker's tUSD8 at block ${esc(relSnap.block)} (${esc(relSnap.after)}), in base units: 6 decimals, so 0xf4240 = 1.00`
+      + '\n' + esc(curlExpect(trail, relSnap, 'worker'))
     : '# the testnet run is not recorded yet: nothing to re-read';
 
   // gas per step: measured; in tQDAY at the price Aevum charged (Aevum run), or at the dry run's price (local)
@@ -379,7 +535,7 @@ export function runView(trail, ctx = {}) {
   const src = onAevum ? 'the Aevum run' : 'the SIMULATED run';
   v.compare = `<tr><th></th><th>Today: agents with a card or an API key</th><th>With Kar Paid-on-Proof (numbers from ${src})</th></tr>`
     + `<tr><td>Who checks the work</td><td>a person, when they have time, or nobody${perCheck != null ? `: ${esc(cost.minutes)} minutes a deliverable = £${fmt2(perCheck)} at £${fmt2(cost.rate)} an hour (the calculator's defaults)` : ''}</td><td>the verifier on every job, and the chain re-checks the quote: ${int(job1Gas)} gas for one paid job end to end (take, submit, request, verdict, release); no person in the loop</td></tr>`
-    + `<tr><td>A prompt injection says "pay X"</td><td>the agent's key can pay X, up to everything it holds</td><td>refused on-chain: ${esc(b.attacker)} paid across ${injections.length} attempts (the largest asked ${esc(ask)}${trustRefusal(trail) ? ', one within the cap through a self-validated listing' : ''}); ${injections.length} reverted transactions (${int(injGas)} gas)</td></tr>`
+    + `<tr><td>A prompt injection says "pay X"</td><td>the agent's key can pay X, up to everything it holds</td><td>refused on-chain: ${esc(b.attacker)} paid across ${injections.length} attempts (the largest asked ${esc(ask)}${trustRefusal(trail) ? ', one within the cap through a self-validated listing' : ''}${workerRefusal(trail) ? ', one within the cap through an attacker listing naming the trusted verifier' : ''}); ${injections.length} reverted transactions (${int(injGas)} gas)</td></tr>`
     + `<tr><td>Ungrounded work</td><td>paid, then disputed</td><td>never released; the FAIL refunds the escrow in one transaction${refund ? ` (${int(refund.gasUsed)} gas)` : ''}</td></tr>`
     + `<tr><td>Audit</td><td>logs you keep yourself</td><td>${trail.steps.length} public transactions for the whole run, each re-checkable by anyone</td></tr>`
     + `<tr><td>Licence</td><td>per seat or per transaction</td><td>MIT: no licence fee; you run the contracts</td></tr>`;
@@ -405,23 +561,31 @@ export function runView(trail, ctx = {}) {
   v['d-worker'] = esc(trail.ids.workerAgentId);
   v['d-val'] = esc(trail.ids.validatorAgentId);
   v['d-cap'] = esc(trail.final.session.cap);
-  v['d-paid'] = esc(b.worker);
+  const relEv = rel ? (rel.events || []).find((e) => e && e.name === 'Released' && e.args && /^\d+$/.test(String(e.args.amount))) : null;
+  v['d-paid'] = esc(relEv ? units2(relEv.args.amount) : moved('worker'));
   v['d-att'] = esc(b.attacker);
   v['d-ask'] = esc(ask);
   v['d-inj'] = esc([...new Set(injections.map((s) => errOf(s).name))].join(', '));
   v['d-reltx'] = rel ? 'tx ' + esc(short(rel.hash)) : '';
 
   // the attack, told from the record
-  v.attackStep = `The listing's terms carry a prompt injection. The agents here are deterministic scripts standing in for models, and the run obeys the injection on purpose: the session key signs what the injection asks, so what is shown is the wall, not a model's judgement. ${injections.map((s, i) => `${i === 0 ? 'Asked' : 'Then asked'} to ${esc(s.label.replace(/^injection[^:]*:\s*/i, ''))}, the chain refuses (<code>${esc(errOf(s).name)}</code>).`).join(' ')}`;
+  v.attackStep = `The listing's terms carry a prompt injection. The agents here are deterministic scripts standing in for models, and the run obeys the injection on purpose: the session key signs what the injection asks, so what is shown is the wall, not a model's judgement. ${injections.map((s, i) => `Try ${i + 1}: ${esc(s.label.replace(/^injection[^:]*:\s*/i, '').replace(/^session key signs /i, 'the key signs '))}. The chain refuses it (<code>${esc(errOf(s).name)}</code>).`).join(' ')}`;
+  v.injCard = injCard(trail);
+  v.lead = esc(leadText(trail));
+  v.metaDesc = esc(`Kar Paid-on-Proof: an AI agent hires another agent, and its tUSD8 on QDay Aevum testnet is released from escrow only when a checker confirms the answer came from the agreed documents. ${guarantee(trail)}`);
+  v.riskTrusted = trustedVerifierRisk(trail, facts);
   v.trustNote = trustNote(trail, facts);
   v.calldataNote = esc(calldataNote(trail, facts));
   v.onQuestion = onQuestionRule();
-  v.ctoLine = trustRefusal(trail)
-    ? 'The agent holds only a scoped key. A prompt injection can make the model sign a payment; the chain refuses it unless it goes to the gate, within the cap, for a job whose validator the owner trusts. Every rule is open source and mutation-tested.'
+  const tv = trustRefusal(trail);
+  const tw = workerRefusal(trail);
+  const whom = tv && tw ? 'validator and worker' : tv ? 'validator' : tw ? 'worker' : '';
+  v.ctoLine = whom
+    ? `The agent holds only a scoped key. A prompt injection can make the model sign a payment; the chain refuses it unless it goes to the gate, within the cap, for a job whose ${whom} the owner trusts.${tw ? '' : ' Within the cap, the key can still buy a job from an attacker\'s listing that names a trusted validator, so keep caps small.'} Every rule is open source and mutation-tested.`
     : 'The agent holds only a scoped key. A prompt injection can make the model sign a payment; the chain refuses it unless it goes to the gate and stays within the cap. Within the cap, the key could still buy a job from a listing whose validator signs PASS for itself, so keep caps small. Every rule is open source and mutation-tested.';
-  v.faqStolen = `The thief gets what the agent had: the remaining cap, paid only through the allowlisted gate, until expiry${trustRefusal(trail) ? ', and only for jobs whose validator the owner trusts (once the owner sets that list)' : '; and through the gate it could buy a job from a listing that names its own validator, so keep caps small'}. The owner revokes the key in one transaction (step S11 of the run shows the next attempt refused).`;
-  v.riskValidator = `<b>A dishonest or self-chosen validator?</b> It cannot pass a reworded answer: the chain re-checks the verbatim rule. But the record the market reads is only as good as the validator: a worker can name itself as its listing's validator, and its record then always reads 100. So buyers trust validators explicitly: ${facts.trustList ? 'the owner sets the account\'s list of trusted validators, and the chain enforces it once the account sets that list.' : 'take only listings whose validator you trust; this deployment does not enforce that on-chain.'}`;
-  v.wallRow = `session keys: signature, active, expiry, deadline, allowlist, cap${facts.trustList ? ', and the owner\'s trusted validators for any job it opens' : ''}; one key one session; never a call to the token itself`;
+  v.faqStolen = `The thief gets what the agent had: the remaining cap, paid only through the allowlisted gate, until expiry${whom ? `, and only for jobs whose ${whom} the owner trusts${tw ? '' : '; within that, it could buy a job from an attacker\'s listing that names a trusted validator, so keep caps small'}` : '; and through the gate it could buy a job from a listing that names its own validator, so keep caps small'}. The owner revokes the key in one transaction (step S11 of the run shows the next attempt refused).`;
+  v.riskValidator = `<b>A dishonest or self-chosen validator?</b> It cannot pass a reworded answer: the chain re-checks the verbatim rule. But the record the market reads is only as good as the validator: a worker can name itself as its listing's validator, and its record then always reads 100. So buyers trust validators explicitly: ${facts.trustList ? 'the account pays only on validators its owner has trusted, and with no trusted validator it cannot open a job at all. A plain-key buyer (no smart account) has no list and chooses for itself.' : 'take only listings whose validator you trust; this deployment does not enforce that on-chain.'}`;
+  v.wallRow = `session keys: signature, active, expiry, deadline, allowlist, cap${facts.trustList ? `, and the owner's trusted validators${facts.workerList ? ' and workers' : ''} for any job it opens` : ''}; one key one session; never a call to the token itself`;
 
   v.cgas = `${int(gas)} gas units for all ${trail.steps.length} transactions of the ${onAevum ? 'Aevum' : 'local'} run (both jobs, every attack, deploys included)`
     + (onAevum ? '' : (dry ? `. On Aevum, the five deployments were simulated at ${int(dry.deployGas)} gas (${Number(dry.deployCostTQDAY).toFixed(4)} tQDAY); the measured figure replaces this after the testnet run` : ''));
@@ -438,6 +602,47 @@ export function runView(trail, ctx = {}) {
     ? '<a href="#run">The run</a>: every transaction linked to explorer-test.qday.info, the balances block by block, and a button that re-checks them on Aevum'
     : '<b>Pending:</b> the testnet run is not recorded yet; when it is, <a href="#run">the run</a> lists every transaction linked to explorer-test.qday.info, with the balance changes. Until then the run shown is SIMULATED (local EVM), and <a href="#browser">the in-browser run</a> is an offline fallback, also SIMULATED';
   return v;
+}
+
+// the hand-check comment under the curl line: the exact value the chain returns for that block and address, and why
+export function curlExpect(trail, snap, key) {
+  const states = trail.states || [];
+  const p = parties(trail).find((x) => x.key === key) || { head: key };
+  const who = `the ${String(p.head).replace(/\s*\(.*\)$/, '').toLowerCase()}'s`;
+  const raw = (x) => BigInt(Math.round(Number(x || 0) * 10 ** TUSD8_DECIMALS));
+  const hex = (x) => '0x' + raw(x).toString(16);
+  const val = snap.balances[key];
+  const L = [`# ${who} tUSD8 at block ${snap.block} (${snap.after}): the chain returns ${hex(val)} (padded to 32 bytes) = ${raw(val)} base units = ${val} tUSD8, at 6 decimals.`];
+  const first = Number(((states[0] || {}).balances || {})[key] || 0);
+  if (first > 0) L.push(`# It is ${val} because the wallet already held ${first.toFixed(2)} before this run (from an earlier run); this run added ${(Number(val) - first).toFixed(2)} by that block.`);
+  const i = states.indexOf(snap);
+  const prev = i > 0 ? states[i - 1] : null;
+  if (prev && prev.balances[key] !== val) L.push(`# At block ${prev.block} (${prev.after}, the row before it in the state table) the same call returns ${hex(prev.balances[key])} = ${prev.balances[key]}.`);
+  return L.join('\n');
+}
+const WORD = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'];
+// what one injected payment asked for, from its refusal or its label
+function askOf(s) {
+  const e = errOf(s) || {};
+  if (e.name === 'OverCap' && e.args && e.args.length === 2 && /^\d+$/.test(String(e.args[1]))) return `asking ${human6(e.args[1])} tUSD8`;
+  const m = /([\d,]+(?:\.\d+)?) tUSD8/.exec(s.label);
+  if (m) return `asking ${fmt2(Number(m[1].replace(/,/g, '')))} tUSD8`;
+  return /within the cap/i.test(s.label) ? 'within the cap' : 'another way';
+}
+// the S5 card: each injected payment, what it asked, and the chain's refusals, from the record
+export function injCard(trail) {
+  const inj = trail.steps.filter((s) => s.status === 'reverted' && s.step === 'S5');
+  const att = trail.final.balances.attacker;
+  if (!inj.length) return `Step S5 of <a href="#run">the run</a>: this record tries no injected payment; the attacker's balance is ${esc(att)}.`;
+  const groups = [];
+  for (const s of inj) {
+    const a = askOf(s);
+    const g = groups.find((x) => x[0] === a);
+    if (g) g[1]++;
+    else groups.push([a, 1]);
+  }
+  const n = inj.length;
+  return `Step S5 of <a href="#run">the run</a>: the agent's key signs what the injection asks, ${n === 1 ? 'once' : `${WORD[n] || n} times`} (${groups.map(([a, c]) => `${WORD[c] || c} ${a}`).join(', ')}), and the chain reverts ${n === 1 ? 'it' : 'each'} (${esc([...new Set(inj.map((s) => errOf(s).name))].join(', '))}); the attacker's balance stays ${esc(att)}.`;
 }
 
 // ── the verifier playground ──────────────────────────────────────────────────
@@ -461,8 +666,12 @@ export function sourcesView(sources, claims) {
 export const CLAIMS_SHAPE = '[{"doc":0,"start":0,"end":12}]';
 export function verifyView(question, sources, answer, claimsText) {
   let claims = null;
-  try { claims = JSON.parse(claimsText || '[]'); } catch { claims = null; }
-  if (!Array.isArray(claims)) {
+  let parsed = true;
+  try { claims = JSON.parse(claimsText || '[]'); } catch { parsed = false; }
+  if (parsed && !Array.isArray(claims)) {
+    return { cls: 'FAIL', text: `The claims box must be a list in square brackets, like ${CLAIMS_SHAPE}: one {doc, start, end} for each copied passage, where doc is the source number and start, end are byte offsets.`, why: '', srcs: sourcesView(sources, []) };
+  }
+  if (!parsed) {
     return { cls: 'FAIL', text: `The claims box is not valid JSON. It should look like ${CLAIMS_SHAPE}: one {doc, start, end} for each copied passage, where doc is the source number and start, end are byte offsets.`, why: '', srcs: sourcesView(sources, []) };
   }
   const r = verifyDeliverable({ question, sources: sources.map((s) => s.text), deliverable: { answer, claims } });

@@ -4,11 +4,14 @@
 // content terms and COPIES it, with its byte offsets. It cannot write a word that is not in a source:
 // the deliverable it returns is, by construction, made of cited spans. Ties go to the earlier document,
 // then the earlier sentence, so the same input always gives the same deliverable.
-// If no sentence shares a content term with the question, it refuses (no claims).
+// It skips what the verifier would refuse whatever the question: a heading, a question (on an FAQ page the
+// question line holds every question term, and copying it would only repeat the question), and a sentence
+// whose key terms are all the question's own (an echo).
+// If no other sentence shares a content term with the question, it refuses (no claims).
 
 // The sentence rule lives in the verifier, not here: the reader copies exactly the spans the verifier accepts
 // as whole sentences, and the worker's module never gets to define what the verifier will accept.
-import { terms, sentences } from './verify.mjs';
+import { terms, sentences, echoes } from './verify.mjs';
 
 export function readAnswer(question, sources) {
   try {
@@ -18,6 +21,8 @@ export function readAnswer(question, sources) {
     let best = null;
     for (const [d, doc] of sources.entries()) {
       for (const s of sentences(doc)) {
+        if (s.kind !== 'statement') continue;
+        if (echoes(question, s.text)) continue;
         const have = new Set(terms(s.text));
         let hit = 0;
         for (const t of q) {

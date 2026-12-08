@@ -6,11 +6,19 @@ pragma solidity 0.8.24;
 // allowlist. The agent signs a typed action; anyone may relay it (the agent needs no gas). A prompt
 // injection that makes the agent sign "pay 0xBad 10,000" is refused here, on-chain, whatever the model did.
 //
-// The owner also keeps a TRUST LIST of validators. The FulfilmentGate asks a contract buyer whether it trusts a
-// listing's validator before it escrows anything (trustsValidator), so a key that is tricked or stolen cannot buy
-// a job whose validator the worker picked for itself (for example its own address) and have it signed off.
-// Only the owner can change the list: a session key's call to this account arrives with msg.sender = this
+// The owner also keeps two TRUST LISTS, read by the FulfilmentGate before it escrows anything:
+//   - validators (trustsValidator): a key that is tricked or stolen cannot buy a job whose validator the worker
+//     picked for itself (for example its own address) and have it signed off;
+//   - workers, by ERC-8004 agent id (trustsWorker): it cannot buy a job an attacker listed either, even one that
+//     names a validator the owner trusts (an honest public verifier signs PASS on any answer copied from the
+//     question and sources the injection supplies, so the validator alone does not stop that payment).
+// Only the owner can change either list: a session key's call to this account arrives with msg.sender = this
 // account, not the owner, so onlyOwner refuses it.
+//
+// A session key's call that its target refuses is refused with the TARGET's own error, re-raised unchanged
+// (so an explorer names it: the gate's ValidatorNotTrusted or WorkerNotTrusted, say). The account's own
+// refusals (cap, expiry, allowlist, signature) all happen before the call. CallFailed is kept only for a target
+// that reverts with no data at all.
 
 interface IERC20A {
     function transfer(address to, uint256 amount) external returns (bool);
@@ -40,12 +48,14 @@ contract AgentAccount {
     mapping(address => Session) public sessions;
     mapping(address => mapping(address => bool)) private _allowed;
     mapping(address => bool) public trustsValidator;
+    mapping(uint256 => bool) public trustsWorker;
 
     event SessionGranted(address indexed key, uint256 cap, uint64 expiry, address[] recipients);
     event SessionRevoked(address indexed key);
     event SessionSpent(address indexed key, uint8 kind, address indexed target, uint256 amount, uint256 spentTotal, uint64 nonce);
     event OwnerExecuted(address indexed target, uint256 value, bytes32 dataHash);
     event ValidatorTrustSet(address indexed validator, bool trusted);
+    event WorkerTrustSet(uint256 indexed workerAgentId, bool trusted);
 
     error NotOwner();
     error ZeroAddress();
@@ -99,6 +109,12 @@ contract AgentAccount {
         emit ValidatorTrustSet(validator, trusted);
     }
 
+    // The workers (ERC-8004 agent ids) this account will buy from. Read by the FulfilmentGate at openJob.
+    function setTrustedWorker(uint256 workerAgentId, bool trusted) external onlyOwner {
+        trustsWorker[workerAgentId] = trusted;
+        emit WorkerTrustSet(workerAgentId, trusted);
+    }
+
     function execute(address target, uint256 value, bytes calldata data) external onlyOwner returns (bytes memory) {
         (bool ok, bytes memory ret) = target.call{value: value}(data);
         if (!ok) revert CallFailed(ret);
@@ -140,7 +156,13 @@ contract AgentAccount {
             _call(token, abi.encodeWithSelector(IERC20A.approve.selector, target, amount));
             bool ok;
             (ok, ret) = target.call(data);
-            if (!ok) revert CallFailed(ret);
+            if (!ok) {
+                if (ret.length == 0) revert CallFailed(ret);
+                // the target's own error, unchanged: its selector and arguments are what the explorer decodes
+                assembly {
+                    revert(add(ret, 32), mload(ret))
+                }
+            }
             _call(token, abi.encodeWithSelector(IERC20A.approve.selector, target, 0));
         } else {
             revert BadKind();

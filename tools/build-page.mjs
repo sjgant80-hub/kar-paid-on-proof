@@ -7,7 +7,9 @@
 // page-parity.mjs proves both. A marker with no value, or a value with no marker, fails the build.
 import { readFileSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { runView, verifyView, wallView, screenView, costView, claimsText, esc, contractFacts, docdecBoard, recheckPlan } from '../page/render.mjs';
+import { runView, verifyView, wallView, screenView, costView, claimsText, esc, docdecBoard, recheckPlan, gateLine } from '../page/render.mjs';
+import { loadHistory, loadFacts } from './loaders.mjs';
+export { loadHistory, loadFacts, FACT_CONTRACTS } from './loaders.mjs';
 
 export const KERNELS = ['sdk/verify.mjs', 'sdk/reader.mjs', 'sdk/policy.mjs', 'sdk/cost.mjs'];
 export const RENDER = 'page/render.mjs';
@@ -24,17 +26,6 @@ export function inlineBody(src) {
 
 const readJSON = (p) => JSON.parse(readFileSync(p, 'utf8'));
 const optJSON = (p) => (existsSync(p) ? readJSON(p) : null);
-
-// earlier Aevum runs kept in the repository as history (runs/aevum-YYYY-MM-DD.json), oldest first
-export function loadHistory(dir = 'runs') {
-  if (!existsSync(dir)) return [];
-  return readdirSync(dir).filter((f) => /^aevum-\d{4}-\d{2}-\d{2}\.json$/.test(f)).sort().map((f) => readJSON(`${dir}/${f}`));
-}
-// what the contracts in this repository can do, read from their compiled ABIs
-export function loadFacts() {
-  const abi = (n) => (existsSync(`artifacts/${n}.json`) ? readJSON(`artifacts/${n}.json`).abi : []);
-  return contractFacts({ AgentAccount: abi('AgentAccount'), FulfilmentGate: abi('FulfilmentGate'), Fallmarket: abi('Fallmarket') });
-}
 
 // everything the page is rendered from, all of it committed files
 export function loadPageData() {
@@ -69,7 +60,7 @@ export function bakeValues(tpl, d) {
   if (!board) throw new Error('data/docdec-record.json is missing or has no claims: the DocDec scoreboard is rendered from it');
   const s = screenView(d.job.injection);
   const c = costView({ jobs: inputDefault(tpl, 'cj'), minutes: inputDefault(tpl, 'cm'), rate: inputDefault(tpl, 'cr') });
-  const pageData = { job: d.job, trail: { deliverables: d.trail.deliverables, contracts: { FulfilmentGate: d.trail.contracts.FulfilmentGate } }, recheck: recheckPlan(d.trail) };
+  const pageData = { job: d.job, trail: { deliverables: d.trail.deliverables, contracts: { FulfilmentGate: d.trail.contracts.FulfilmentGate } }, recheck: recheckPlan(d.trail, (d.facts || {}).selectors || {}) };
   return {
     ...runView(d.trail, { dryrun: d.dryrun, verify: d.verify, facts: d.facts || {}, history: d.history || [], price: d.job.price, cost: { minutes: inputDefault(tpl, 'cm'), rate: inputDefault(tpl, 'cr') } }),
     ddScore: board.pills, ddRows: board.rows, ddLead: board.lead, wallCap: esc(Number(d.job.cap).toFixed(2)),
@@ -78,7 +69,7 @@ export function bakeValues(tpl, d) {
     wout: esc(w.text), 'wout.cls': w.cls,
     it: esc(d.job.injection), iout: esc(s.text), 'iout.cls': s.cls,
     cy: esc(c.kpi), ch: esc(c.text), csrc: esc(c.src),
-    gateNote: d.gate ? esc(d.gate.text) : '',
+    gateNote: d.gate ? esc(gateLine(d.gate, d.trail)).replace(/(https:\/\/github\.com\/[\w./-]+\/actions\/runs\/\d+)/, '<a href="$1">$1</a>') : '',
     pageData: JSON.stringify(pageData).replace(/</g, '\\u003c'),
   };
 }
@@ -103,12 +94,19 @@ export function buildPage(data = loadPageData()) {
   return baked.replace('/*KERNELS*/', () => bodies.join('\n'));
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+// the page and every document written from the same record and receipts: index.html; then, for an Aevum record,
+// docs/SUBMISSION.md, docs/DEMO_SCRIPT.md, and the generated blocks of CLAIMS.md and README.md
+export async function writeAll() {
   const d = loadPageData();
   writeFileSync('index.html', buildPage(d));
-  console.log(`index.html built from runs/${d.onAevum ? 'aevum' : 'local'}.json with`, INLINED.join(', '));
+  const lines = [`index.html built from runs/${d.onAevum ? 'aevum' : 'local'}.json with ${INLINED.join(', ')}`];
   if (d.onAevum) {
     const { writeSubmission } = await import('./fill-submission.mjs');
-    console.log(writeSubmission());
+    lines.push(writeSubmission());
   }
+  return lines;
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  for (const line of await writeAll()) console.log(line);
 }

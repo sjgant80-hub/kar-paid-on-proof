@@ -9,8 +9,9 @@
 // lib/chain-rpc.mjs: QDay Aevum over HTTPS; or anything with their interface: chainId, send, read, deploy,
 // sendValue, time) and resolves to { hash, block, gasUsed, events, event } plus the result it names (agentId,
 // listingId, jobId, deliverableHash, requestHash, ...). A refused call rejects with ContractRevert: .errorName
-// and .args are the contract's custom error; a session-key call that its TARGET refused names the target's
-// error, with the account's CallFailed kept in .via; .hash is the reverted transaction.
+// and .args are the contract's custom error; a session-key call that its TARGET refused names the target's own
+// error (the account re-raises it unchanged; an earlier account wrapped it in CallFailed, kept in .via when it
+// did); .hash is the reverted transaction.
 // A refused write is still sent and mined, the way the flow records its refusals, so on Aevum it spends the gas
 // of a reverted call (the RPC adapter caps it at 400,000): preview first (previewSessionAction, the reads).
 // Keys are hex private keys passed per call: used to sign, handed to the adapter, never kept here, never logged,
@@ -195,6 +196,14 @@ export function createClient({ chain, art, contracts = {} } = {}) {
     return { ...r, validator, trusted };
   }
 
+  // Trust (or stop trusting) a worker, by its ERC-8004 agent id: the gate refuses a job whose listing's worker the
+  // buyer's account does not trust, even when the listing names a trusted validator. Owner only, like the validators.
+  async function setTrustedWorker(ownerKey, { account, workerAgentId, trusted = true } = {}) {
+    const id = BigInt(workerAgentId);
+    const r = await send(ownerKey, accountOf(account), 'AgentAccount', 'setTrustedWorker', [id, trusted], 'WorkerTrustSet');
+    return { ...r, workerAgentId: id, trusted };
+  }
+
   // Revoke a session key: dead at once, for good.
   async function revokeSession(ownerKey, { account, session } = {}) {
     const r = await send(ownerKey, accountOf(account), 'AgentAccount', 'revokeSession', [session], 'SessionRevoked');
@@ -273,9 +282,12 @@ export function createClient({ chain, art, contracts = {} } = {}) {
 
   // ── the gate and the ERC-8004 validation registry ───────────────────────
 
-  // The worker commits its deliverable: the answer and its claims [{ doc, start, end }] (byte offsets).
+  // The worker commits its deliverable: the answer and its claims [{ doc, start, end }] (byte offsets). The
+  // deliverable hash names the sources the job committed (its sourcesRoot, read from the chain), as the gate
+  // rebuilds it at release.
   async function submit(workerKey, { jobId, question, answer, claims, uri } = {}) {
-    const dHash = deliverableHash(question, answer, claims);
+    const job = await getJob(jobId);
+    const dHash = deliverableHash(question, job.sourcesRoot, answer, claims);
     const dURI = uri ?? dataURI({ jobId: Number(jobId), question, answer, claims });
     const r = await send(workerKey, need('gate'), 'FulfilmentGate', 'submit', [BigInt(jobId), dHash, dURI], 'DeliverableSubmitted');
     return { ...r, jobId: BigInt(jobId), deliverableHash: dHash, requestHash: r.event.args.requestHash, uri: dURI };
@@ -300,11 +312,22 @@ export function createClient({ chain, art, contracts = {} } = {}) {
     return { ...r, requestHash: rHash, response };
   }
 
-  // The DocDec verifier's whole turn: run its rule (sdk/verify.mjs) on the deliverable, rebuild the deliverable
-  // and request hashes from what it judged, and sign PASS (100) or FAIL (0) for exactly that.
+  // The DocDec verifier's whole turn: check it was handed the job's own question and sources (their hashes must be
+  // the ones the job committed on-chain, else it refuses and signs nothing: a worker cannot have it judge
+  // substitute sources), run its rule (sdk/verify.mjs) on the deliverable, rebuild the deliverable and request
+  // hashes from what it judged, and sign PASS (100) or FAIL (0) for exactly that.
   async function validate(validatorKey, { jobId, question, sources, answer, claims } = {}) {
+    const job = await getJob(jobId);
+    const root = sourcesRoot(sources);
+    if (root !== job.sourcesRoot) {
+      throw Object.assign(new Error(`validate refused: these are not the sources job ${jobId} committed (sourcesRoot ${root}, the job's ${job.sourcesRoot}); nothing was signed`), { code: 'SourcesNotCommitted' });
+    }
+    const qHash = questionHash(question);
+    if (qHash !== job.questionHash) {
+      throw Object.assign(new Error(`validate refused: this is not the question job ${jobId} committed (questionHash ${qHash}, the job's ${job.questionHash}); nothing was signed`), { code: 'QuestionNotCommitted' });
+    }
     const verdict = verifyDeliverable({ question, sources, deliverable: { answer, claims } });
-    const dHash = deliverableHash(question, answer, claims);
+    const dHash = deliverableHash(question, root, answer, claims);
     const rHash = requestHash(chain.chainId, need('gate'), jobId, dHash);
     const report = { jobId: Number(jobId), verdict: verdict.verdict, reason: verdict.reason, coverage: verdict.coverage ?? null, tag: TAG };
     const r = await respond(validatorKey, { requestHash: rHash, response: verdict.response, report, deliverableHash: dHash });
@@ -349,6 +372,9 @@ export function createClient({ chain, art, contracts = {} } = {}) {
   async function trustsValidator({ account, validator } = {}) {
     return read(accountOf(account), 'AgentAccount', 'trustsValidator', [validator]);
   }
+  async function trustsWorker({ account, workerAgentId } = {}) {
+    return read(accountOf(account), 'AgentAccount', 'trustsWorker', [BigInt(workerAgentId)]);
+  }
   async function validationStatus(rHash) {
     const [validator, agentId, response, responseHash, tag, lastUpdate] = await read(need('validation'), 'ValidationRegistry', 'getValidationStatus', [rHash]);
     return { validator, agentId, response, responseHash, tag, lastUpdate };
@@ -366,10 +392,10 @@ export function createClient({ chain, art, contracts = {} } = {}) {
     chain, art, contracts: c, explorerTx,
     deploy, deployAccount, sendGas, fund,
     register, bindAgentWallet,
-    grantSession, setTrustedValidator, revokeSession,
+    grantSession, setTrustedValidator, setTrustedWorker, revokeSession,
     signSessionAction, relaySessionAction, sessionAction, previewSessionAction, openJob,
     listJob, prune,
     submit, requestValidation, respond, validate, release, refund,
-    getJob, getListing, isLive, getSession, remaining, isAllowed, trustsValidator, validationStatus, agentWallet, balanceOf,
+    getJob, getListing, isLive, getSession, remaining, isAllowed, trustsValidator, trustsWorker, validationStatus, agentWallet, balanceOf,
   };
 }

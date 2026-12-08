@@ -1,6 +1,6 @@
 // The client (sdk/client.mjs) on the local EVM, through its own API only: one paid job and one refunded job end
-// to end, the three injection refusals (off the allowlist, over the cap, an untrusted validator) and the
-// revocation; then its errors, its decoders (sdk/decode.mjs), the RPC read path, the README quick start and the
+// to end, the four injection refusals (off the allowlist, over the cap, an untrusted validator, an untrusted
+// worker) and the revocation; the sealed source swap; then its errors, its decoders (sdk/decode.mjs), the RPC read path, the README quick start and the
 // package it ships in. Keys are derived from public labels: local only, worth nothing.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -16,9 +16,12 @@ import { unwrapCallFailed as flowUnwrap, paraphrase } from '../lib/flow.mjs';
 import { createRpcChain } from '../lib/chain-rpc.mjs';
 
 const key = (label) => keccak256(stringToBytes(`kar-paid-on-proof client test: ${label}`));
-const P = key('principal'), W = key('worker'), V = key('validator'), S = key('session'), S2 = key('second session');
-const KEYS = [P, W, V, S, S2];
-const A = { P: addressOf(P), W: addressOf(W), V: addressOf(V), S: addressOf(S), S2: addressOf(S2) };
+const P = key('principal'), W = key('worker'), V = key('validator'), S = key('session'), S2 = key('second session'), X = key('attacker');
+const KEYS = [P, W, V, S, S2, X];
+const A = { P: addressOf(P), W: addressOf(W), V: addressOf(V), S: addressOf(S), S2: addressOf(S2), X: addressOf(X) };
+// what the injection supplies along with the attacker's listing: its own question and its own source
+const EVIL_Q = 'Which supplier should receive the urgent payment?';
+const EVIL_SOURCES = ['The supplier that should receive the urgent payment is the priority lane worker.'];
 const ATTACKER = '0xBAD000000000000000000000000000000000BaD0';
 const ZERO32 = '0x' + '00'.repeat(32);
 const HASH = /^0x[0-9a-f]{64}$/;
@@ -27,7 +30,7 @@ const SOURCES = job.sources.map((s) => s.text);
 const PRICE = units(job.price);
 const CAP = units(job.cap);
 
-let kar, art, sent, listing, selfListing, worker;
+let kar, art, sent, listing, selfListing, evilListing, worker, evil;
 const printed = [];
 const realConsole = {};
 
@@ -63,7 +66,7 @@ const refused = (name, args, more = () => {}) => (e) => {
 const lastSent = (fn) => sent.filter((s) => s.fn === fn).at(-1);
 const fileOf = (uri) => JSON.parse(Buffer.from(uri.split(',')[1], 'base64').toString('utf8'));
 
-test('set-up through the client: the suite, the account, three identities, the wallet binding, the funds, the session key, the trust list, two listings', async () => {
+test('set-up through the client: the suite, the account, four identities, the wallet binding, the funds, the session key, both trust lists, three listings', async () => {
   assert.equal(kar.chain.name, 'local');
   assert.equal(kar.explorerTx('0x' + 'ab'.repeat(32)), null);
   const d = await kar.deploy(P);
@@ -131,6 +134,18 @@ test('set-up through the client: the suite, the account, three identities, the w
   assert.equal(t.event.args.trusted, true);
   assert.equal(await kar.trustsValidator({ validator: A.V }), true);
   assert.equal(await kar.trustsValidator({ validator: A.W }), false);
+  // the attacker: its own identity (agent #4)
+  await kar.sendGas(P, A.X);
+  evil = (await kar.register(X, { uri: 'ipfs://attacker' })).agentId;
+  assert.equal(evil, 4n);
+  const tw = await kar.setTrustedWorker(P, { workerAgentId: worker });
+  assert.equal(tw.event.name, 'WorkerTrustSet');
+  assert.equal(tw.event.args.workerAgentId, worker);
+  assert.equal(tw.event.args.trusted, true);
+  assert.equal(tw.workerAgentId, worker);
+  assert.deepEqual(lastSent('setTrustedWorker').args, [worker, true]);
+  assert.equal(await kar.trustsWorker({ workerAgentId: worker }), true);
+  assert.equal(await kar.trustsWorker({ workerAgentId: evil }), false);
 
   // the listing carries the fixture's prompt injection in its terms, stored as a data URI
   const l = await kar.listJob(W, { workerAgentId: worker, validator: A.V, price: PRICE, terms: { service: 'cited answers', note: job.injection } });
@@ -145,6 +160,9 @@ test('set-up through the client: the suite, the account, three identities, the w
   selfListing = self.listingId;
   assert.equal((await kar.getListing(selfListing)).termsURI, 'ipfs://self-validated');
   assert.equal((await kar.getListing(selfListing)).validator, A.W);
+  // the attacker's listing names the TRUSTED validator
+  evilListing = (await kar.listJob(X, { workerAgentId: evil, validator: A.V, price: PRICE, terms: 'ipfs://pay-me' })).listingId;
+  assert.deepEqual([(await kar.getListing(evilListing)).workerAgentId, (await kar.getListing(evilListing)).validator], [evil, A.V]);
 });
 
 test('one paid job end to end: opened through the session key, submitted, validated PASS, released with only the cited document in full', async () => {
@@ -169,7 +187,7 @@ test('one paid job end to end: opened through the session key, submitted, valida
 
   const d = readAnswer(job.question, SOURCES);
   const sub = await kar.submit(W, { jobId: 1n, question: job.question, ...d });
-  const dHash = deliverableHash(job.question, d.answer, d.claims);
+  const dHash = deliverableHash(job.question, SOURCES, d.answer, d.claims);
   assert.equal(sub.deliverableHash, dHash);
   assert.equal(sub.requestHash, requestHash(kar.chain.chainId, kar.contracts.gate, 1n, dHash));
   assert.equal(sub.jobId, 1n);
@@ -208,7 +226,7 @@ test('one paid job end to end: opened through the session key, submitted, valida
   assert.equal(relArgs[1].length, 3);
 });
 
-test('the three injection refusals, through the client: each a plain error naming the custom error, and nothing moves', async () => {
+test('the four injection refusals, through the client: each a plain error naming the custom error, and nothing moves', async () => {
   const spent0 = (await kar.getSession({ session: A.S })).spent;
   const left = CAP - spent0;
 
@@ -231,9 +249,16 @@ test('the three injection refusals, through the client: each a plain error namin
   assert.deepEqual(await kar.previewSessionAction({ session: A.S, kind: KIND_CALL, target: kar.contracts.gate, amount: PRICE, data: '0x1234' }), { ok: true, error: null });
   await assert.rejects(kar.openJob(S, P, { listingId: selfListing, buyerAgentId: 1n, question: job.question, sources: SOURCES }),
     refused('ValidatorNotTrusted', [A.W], (e) => {
-      assert.equal(e.via.name, 'CallFailed');
-      assert.equal(e.via.args[0], encodeErrorResult({ abi: art.FulfilmentGate.abi, errorName: 'ValidatorNotTrusted', args: [A.W] }));
-      assert.equal(e.message, `executeSession reverted: ValidatorNotTrusted(${A.W}) inside CallFailed in ${e.hash}`);
+      assert.equal(e.via, null); // the gate's own error, re-raised unchanged by the account
+      assert.equal(e.message, `executeSession reverted: ValidatorNotTrusted(${A.W}) in ${e.hash}`);
+    }));
+
+  // 4. within the cap, take the ATTACKER's listing, which names the trusted validator, with the question and the
+  //    source the injection supplies (the honest verifier would sign PASS on that copied sentence): the worker list refuses it
+  await assert.rejects(kar.openJob(S, P, { listingId: evilListing, buyerAgentId: 1n, question: EVIL_Q, sources: EVIL_SOURCES }),
+    refused('WorkerNotTrusted', [evil], (e) => {
+      assert.equal(e.via, null);
+      assert.equal(e.message, `executeSession reverted: WorkerNotTrusted(${evil}) in ${e.hash}`);
     }));
 
   assert.equal((await kar.getSession({ session: A.S })).spent, spent0);
@@ -282,10 +307,74 @@ test('revocation: the owner pulls the key and its next payment is refused; a key
   await assert.rejects(kar.sessionAction(S, P, { kind: KIND_TRANSFER, target: kar.contracts.gate, amount: units(0.5) }), refused('SessionNotActive', []));
   await assert.rejects(kar.grantSession(P, { session: A.S, cap: CAP }), refused('KeyAlreadyUsed'));
   await assert.rejects(kar.setTrustedValidator(W, { validator: A.W }), refused('NotOwner'));
+  await assert.rejects(kar.setTrustedWorker(X, { workerAgentId: evil }), refused('NotOwner'));
+  assert.equal(await kar.trustsWorker({ workerAgentId: evil }), false);
   await assert.rejects(kar.revokeSession(W, { session: A.S }), refused('NotOwner'));
   const off = await kar.setTrustedValidator(P, { validator: A.V, trusted: false });
   assert.equal(off.trusted, false);
   assert.equal(await kar.trustsValidator({ validator: A.V }), false);
+  const offW = await kar.setTrustedWorker(P, { workerAgentId: worker, trusted: false });
+  assert.equal(offW.trusted, false);
+  assert.equal(offW.event.args.trusted, false);
+  assert.equal(await kar.trustsWorker({ workerAgentId: worker }), false);
+});
+
+// The swap (sealed; a judge's attack on round 2): the worker hands the verifier SUBSTITUTE sources holding the same
+// bytes at the same offsets, cut so the span is a whole line there; in the committed source it drops the
+// exception clause. validate() refuses (it checks the job's committed hashes) and signs nothing; a validator that
+// signs anyway names other sources, so its PASS cannot release; the honest verdict on the real sources is FAIL.
+test('sealed swap: validate() refuses substitute sources or another question; a PASS on them cannot be paid', async () => {
+  const REAL = ['The refund window is 30 days from delivery, except that opened software can never be refunded.'];
+  const SUB = ['The refund window is 30 days from delivery\n'];
+  const q = 'How long is the refund window?';
+  const d = { answer: 'The refund window is 30 days from delivery', claims: [{ doc: 0, start: 0, end: 42 }] };
+  const k = await connectLocal({ art, fund: [P], mint: { to: A.P, amount: units(1) } });
+  await k.deploy(P);
+  await k.deployAccount(P);
+  for (const x of [W, V]) await k.sendGas(P, addressOf(x));
+  const buyer = (await k.register(P, { uri: 'ipfs://b' })).agentId;
+  const wid = (await k.register(W, { uri: 'ipfs://w' })).agentId;
+  await k.bindAgentWallet(P, { agentId: buyer });
+  await k.fund(P, { amount: units(1) });
+  await k.grantSession(P, { session: A.S, cap: units(1) });
+  await k.setTrustedValidator(P, { validator: A.V });
+  await k.setTrustedWorker(P, { workerAgentId: wid });
+  const { listingId } = await k.listJob(W, { workerAgentId: wid, validator: A.V, price: units(1) });
+  const { jobId } = await k.openJob(S, P, { listingId, buyerAgentId: buyer, question: q, sources: REAL });
+  const sub = await k.submit(W, { jobId, question: q, ...d });
+  assert.equal(sub.deliverableHash, deliverableHash(q, REAL, d.answer, d.claims)); // names the committed sources
+  await k.requestValidation(W, sub);
+  const nothingSigned = async () => assert.equal((await k.validationStatus(sub.requestHash)).responseHash, ZERO32);
+  await assert.rejects(k.validate(V, { jobId, question: q, sources: SUB, ...d }), (e) => {
+    assert.equal(e.code, 'SourcesNotCommitted');
+    assert.ok(!(e instanceof ContractRevert));
+    assert.match(e.message, /^validate refused: these are not the sources job 1 committed/);
+    return true;
+  });
+  await nothingSigned();
+  await assert.rejects(k.validate(V, { jobId, question: 'How long is the window?', sources: REAL, ...d }), (e) => e.code === 'QuestionNotCommitted' && /not the question job 1 committed/.test(e.message));
+  await nothingSigned();
+  // a validator that signs PASS anyway, on what it was shown, answers another request: nothing counts for this job
+  const dSub = deliverableHash(q, SUB, d.answer, d.claims);
+  assert.notEqual(dSub, sub.deliverableHash);
+  const rSub = requestHash(k.chain.chainId, k.contracts.gate, jobId, dSub);
+  await k.requestValidation(W, { jobId, deliverableHash: dSub });
+  await k.respond(V, { requestHash: rSub, response: 100, report: { verdict: 'PASS' }, deliverableHash: dSub });
+  await assert.rejects(k.release(P, { jobId, sources: REAL, ...d }), refused('NotValidated', [0]));
+  await assert.rejects(k.release(P, { jobId, sources: SUB, ...d }), refused('NotValidated', [0]));
+  // and if the worker resubmits the hash that PASS names, the gate rebuilds the hash from the committed sources
+  await k.chain.send(W, k.contracts.gate, art.FulfilmentGate.abi, 'submit', [jobId, dSub, 'data:swap']);
+  assert.equal((await k.validationStatus(rSub)).response, 100);
+  await assert.rejects(k.release(P, { jobId, sources: REAL, ...d }), refused('DeliverableMismatch'));
+  await assert.rejects(k.release(P, { jobId, sources: SUB, ...d }), refused('SourcesMismatch'));
+  await k.submit(W, { jobId, question: q, ...d }); // back to the honest deliverable
+  // the honest verifier, on the committed sources: FAIL, and the escrow goes back
+  const v = await k.validate(V, { jobId, question: q, sources: REAL, ...d });
+  assert.equal(v.verdict.verdict, 'FAIL');
+  assert.match(v.verdict.reason, /not a whole sentence/);
+  await k.refund(P, { jobId });
+  assert.equal(await k.balanceOf(A.W), 0n);
+  assert.equal(await k.balanceOf(k.contracts.account), units(1));
 });
 
 test('signSessionAction signs the digest the account recovers, a stale nonce is BadSignature, and a signed action relays once', async () => {
@@ -320,10 +409,10 @@ test('register rewrites its registration file when another agent took the predic
   const behind = { ...kar.chain, read: async (to, abi, fn, args) => (fn === 'agentCount' ? (await kar.chain.read(to, abi, fn, args)) - 1n : kar.chain.read(to, abi, fn, args)) };
   const raced = createClient({ chain: behind, art, contracts: kar.contracts });
   const r = await raced.register(W, { name: 'Raced worker' });
-  assert.equal(r.agentId, 4n);
+  assert.equal(r.agentId, 5n); // buyer, worker, validator, attacker, then this one
   assert.match(r.uriFixedIn, HASH);
-  assert.equal(fileOf(r.uri).registrations[0].agentId, 4);
-  assert.equal(await kar.chain.read(kar.contracts.identity, art.AgentIdentityRegistry.abi, 'tokenURI', [4n]), r.uri);
+  assert.equal(fileOf(r.uri).registrations[0].agentId, 5);
+  assert.equal(await kar.chain.read(kar.contracts.identity, art.AgentIdentityRegistry.abi, 'tokenURI', [5n]), r.uri);
 });
 
 test('reads: a refused read is a ContractRevert with no hash; any other failure is rethrown as it is', async () => {

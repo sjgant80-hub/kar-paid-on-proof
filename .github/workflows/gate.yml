@@ -43,6 +43,7 @@ jobs:
           - sdk/cost.mjs
           - sdk/decode.mjs
           - sdk/client.mjs
+          - lib/recover-escrow.mjs
           - contracts/FulfilmentGate.sol
           - contracts/AgentAccount.sol
           - contracts/AgentIdentityRegistry.sol

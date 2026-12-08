@@ -5,8 +5,10 @@
 // With --deployer <address> it also PREDICTS where the run's five contracts will land: lib/flow.mjs deploys
 // them first, in this order, from that address, so their addresses follow from its current nonce (CREATE).
 // The prediction is checked against the chain after the run (tools/aevum-go.mjs); a miss stays in the record.
-//   node tools/aevum-dryrun.mjs [--deployer 0x…]   -> prints a table and writes receipts/aevum-dryrun.json
+//   node tools/aevum-dryrun.mjs [--deployer 0x…] [--out <file>]   -> prints a table and writes receipts/aevum-dryrun.json
+//                                                                   (or <file>: the rehearsal writes under out/)
 import { writeFileSync, mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { createPublicClient, http, encodeDeployData, getContractAddress, getAddress, formatUnits } from 'viem';
 import { AEVUM, TUSD8 } from '../sdk/index.mjs';
 import { loadArtifacts } from '../lib/setup.mjs';
@@ -16,6 +18,7 @@ export const DEPLOY_ORDER = ['AgentIdentityRegistry', 'ValidationRegistry', 'Fal
 const art = loadArtifacts();
 const pub = createPublicClient({ chain: AEVUM, transport: http(process.env.AEVUM_RPC_URL || AEVUM.rpcUrls.default.http[0], { timeout: 60_000, retryCount: 5 }) });
 const argDeployer = process.argv.find((a, i) => process.argv[i - 1] === '--deployer');
+const OUT = process.argv.find((a, i) => process.argv[i - 1] === '--out') || 'receipts/aevum-dryrun.json';
 const FROM = '0x000000000000000000000000000000000000dEaD'; // an address nobody signs for; nothing is sent
 const P = '0x00000000000000000000000000000000000000A1'; // placeholder dependency addresses for the simulation
 const args = {
@@ -62,8 +65,8 @@ if (argDeployer) {
   receipt.deployerNonce = nonce;
   receipt.predicted = Object.fromEntries(DEPLOY_ORDER.map((n, i) => [n, getContractAddress({ from: deployer, nonce: BigInt(nonce + i) })]));
 }
-mkdirSync('receipts', { recursive: true });
-writeFileSync('receipts/aevum-dryrun.json', JSON.stringify(receipt, null, 1) + '\n');
+mkdirSync(dirname(OUT), { recursive: true });
+writeFileSync(OUT, JSON.stringify(receipt, null, 1) + '\n');
 console.table(rows);
 console.log(`deploy gas ${deployGas} at ${formatUnits(gasPrice, 9)} gwei = ${receipt.deployCostTQDAY} tQDAY`);
 if (receipt.predicted) console.log(`deployer ${receipt.deployer} nonce ${receipt.deployerNonce}; predicted:`, receipt.predicted);

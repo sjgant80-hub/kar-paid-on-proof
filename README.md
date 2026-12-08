@@ -4,8 +4,9 @@
 every transaction hash linked to the explorer, the balances block by block, the gas per step, and a button that
 re-checks the whole record against Aevum while you watch.
 
-An AI agent hires another agent to do a job. The money sits in escrow and is released only when a checker confirms the
-answer really came from the agreed documents; a payment an attacker plants is blocked by the chain itself.
+<!--LEAD-->
+An AI agent hires another agent to do a job. The money sits in escrow and is released only when a checker confirms the answer really came from the agreed documents. A payment an attacker plants can go only to the escrow gate, only within the agent's cap, and only to a job whose validator the owner trusts.
+<!--/LEAD-->
 
 The run was recorded on **QDay Aevum testnet** (chain 44005) with its **tUSD8** test token, for the Aevum Builder
 Challenge #1. Every step is a real transaction with a hash on [explorer-test.qday.info](https://explorer-test.qday.info),
@@ -20,6 +21,10 @@ fallback, labelled SIMULATED.
 git clone https://github.com/sjgant80-hub/kar-paid-on-proof && cd kar-paid-on-proof
 npm ci && node tools/verify-run.mjs
 ```
+
+<!--HISTORY-->
+`node tools/verify-run.mjs runs/aevum-2026-12-08.json` re-checks an earlier testnet run, 8 Dec 2026 (commit 0db0987, 30 transactions), kept as history: it ran on its own contracts and was superseded by the run above.
+<!--/HISTORY-->
 
 `tools/verify-run.mjs` reads `runs/aevum.json` and asks Aevum's public RPC (`https://rpc-test.qday.info`): every
 receipt (status, block, gas used, contract address), every refused transaction replayed at the block before it with its
@@ -87,7 +92,9 @@ node flow.mjs --network local      # SIMULATED: the whole flow on an in-process 
 npm test                           # every contract and kernel test
 ```
 
-The local run has two more transactions than the testnet run: it deploys and mints its own stand-in for tUSD8.
+The local run has two more transactions than the testnet run: it deploys and mints its own stand-in for tUSD8. It
+rewrites the committed `runs/local.json` with fresh hashes and a fresh timestamp each time (`git checkout runs/local.json`
+puts it back).
 
 With Docker:
 
@@ -95,8 +102,11 @@ With Docker:
 docker build -t kar-paid-on-proof .
 docker run --rm kar-paid-on-proof                                   # SIMULATED: local EVM
 docker run --rm -v "$PWD/runs:/app/runs" --env-file .env.aevum \
-  kar-paid-on-proof --network aevum                                 # Aevum testnet, your TEST keys
+  kar-paid-on-proof --network aevum                                 # Aevum testnet, your TEST keys (separate clone!)
 ```
+
+The testnet line overwrites `runs/aevum.json` in place, with no archive: run it in a separate clone if you want to
+keep the submitted record unchanged.
 
 The `-v` volume keeps the audit trail (`runs/aevum.json`) after the container exits. The image runs as the unprivileged
 `node` user (uid 1000): on Linux, make the host's `runs/` directory writable by uid 1000 first.
@@ -109,11 +119,13 @@ node tools/new-test-keys.mjs   # 4 fresh TEST keys into the git-ignored .env.aev
 # claim https://faucet.qday.info/en (or Discord /faucet <address>) to the principal address it prints, then:
 node tools/aevum-go.mjs        # funds check, dry run, the flow on chain 44005, every hash re-read from Aevum's
                                # receipts, contract source sent to the explorer, CLAIMS.md + this README + the page rebuilt
-node tools/aevum-go.mjs --rehearse   # read-only: sends nothing, needs no funds
+node tools/aevum-go.mjs --rehearse   # sends nothing on chain, needs no funds; writes rehearsal receipts into
+                                     # receipts/ and an archive copy into runs/ (git status shows them)
 ```
 
-Or run just the flow (`node flow.mjs --network aevum`), with four **test** keys in the environment or in a git-ignored
-dotenv file (see [`.env.example`](.env.example)):
+Or run just the flow (`node flow.mjs --network aevum`; it also overwrites `runs/aevum.json` with no archive, so use a
+separate clone), with four **test** keys in the environment or in a git-ignored dotenv file (see
+[`.env.example`](.env.example)):
 
 | Variable | Role | Needs |
 |---|---|---|
@@ -170,8 +182,9 @@ config. Install from this repo: `npm i github:sjgant80-hub/kar-paid-on-proof`, t
 
 ## Proof
 
-- **Claims committed before the results:** [`CLAIMS.md`](CLAIMS.md). Its claims table was in the repository's first
-  commit and git shows what changed since; results are filled in from real runs only.
+- **Claims fixed before the testnet run:** [`CLAIMS.md`](CLAIMS.md). Its claims table was in the repository's first
+  commit, which also held the first local results, and git shows every edit since; results are filled in from real
+  runs only, by tools.
 - **Mutation gate:** witness is cloned at its pinned tag first, then the gate runs over every contract and kernel:
 
   ```bash
@@ -183,6 +196,11 @@ config. Install from this repo: `npm i github:sjgant80-hub/kar-paid-on-proof`, t
   operators witness does not flip (`!=`, `+=`, `++`, deleting a `revert`, dropping a `!`, `true`/`false`), then fuzzes
   every kernel. CI runs it on every push; receipts are uploaded. Mutation testing measures how strong the tests are,
   not whether the design is sound.
+- **Last CI mutation run quoted:**<!--GATE--> CI run 48080973554 (commit 050aa8c): FulfilmentGate 42/42 + 55/55 · AgentAccount 18/18 + 36/36 · AgentIdentityRegistry 23/23 + 33/33 · ValidationRegistry 16/16 + 17/17 · Fallmarket 13/13 + 19/19 · verify 55/55 · reader 6/6 · policy 14/14 · cost 6/6 · decode 21/21 · client 10/10 (contracts: witness + Solidity operators). 384 mutants, all killed, none baselined; every fuzzed kernel (5) never throws. CLEAN. Run: https://github.com/sjgant80-hub/kar-paid-on-proof/actions/runs/48080973554. The contracts it tested are the ones the recorded run deployed: contracts/ is unchanged from commit bf64ed4 (the run) to 050aa8c (this CI run).<!--/GATE-->
+  After CI's mutation jobs finish on a new commit, `node tools/gate-summary.mjs` (needs the GitHub CLI, signed in)
+  downloads that run's receipts, rewrites `receipts/mutation-summary.json`, and rebuilds the page, this line, CLAIMS.md
+  P11 and `docs/SUBMISSION.md` from it. A test fails while the summary names a commit older than the last change to
+  `contracts/` or `sdk/`.
 - **CI:** `.github/workflows/gate.yml`: compile for Shanghai, artifact drift check, tests, the full flow on a local EVM,
   page parity, the mutation gate, and a Docker build that runs the flow.
 - **Submission text:** [`docs/SUBMISSION.md`](docs/SUBMISSION.md) is generated from the record
@@ -193,10 +211,14 @@ config. Install from this repo: `npm i github:sjgant80-hub/kar-paid-on-proof`, t
 It proves the answer's words sit at their cited byte offsets in the sources the buyer committed to, and that the
 named verifier signed off. It does not prove the answer is the best one, that the sources are true, or that the worker
 understood them. The verifier's on-question judgement is a keyword check (the copied words must contain at least half
-of the question's key terms), signed and attributable but not re-run on-chain; only the verbatim rule is. The
+of the question's key terms), signed and attributable but not re-run on-chain; only the verbatim rule is. The verifier
+judges the cited words alone, not the text around them, so a sentence whose next sentence qualifies it can pass. The
 validator's record is only as good as the validator: a worker names its listing's validator and could name itself, so
-buyers must trust validators explicitly; the live page says, for the record shown, whether the chain enforced that in
-the run. Release puts source documents on-chain as calldata (the live page says exactly which, for the record shown),
+buyers must trust validators explicitly.
+<!--TRUST-->
+Why the self-validated listing fails: a worker that names itself as its listing's validator would sign PASS for its own work. The owner trusts only the validators it listed ([0x5df56437…3309b0](https://explorer-test.qday.info/tx/0x5df564374017aaeefc4bc579681b2157be9982584894b7edf2aa07b0803309b0)), and the gate reads that list when the session key opens a job, so a listing that names anyone else is refused on-chain (`ValidatorNotTrusted`, [0x909bce7f…50560c](https://explorer-test.qday.info/tx/0x909bce7f31a57dcf7d56f68aae97138996de951433fded86c61871a72250560c)). The list fails closed: an account whose owner has trusted no validator cannot open a job at all. A plain-key buyer (no smart account) has no list and chooses for itself. Trust is checked once, when the job opens: removing a validator later does not stop a job already open. An attacker's listing that names the trusted verifier? The contracts in this repository also check the worker against a list the owner sets (`WorkerNotTrusted`, covered by the tests), but the recorded run predates that check. On this record, within the cap, an injected or stolen key could still buy a job from an attacker's listing that names a trusted validator, and the attacker is paid if its copied answer passes the verifier. Keep caps small.
+<!--/TRUST-->
+Release puts source documents on-chain as calldata (the live page says exactly which, for the record shown),
 so confidential sources need a permissioned deployment. DocDec's own benchmark results, including the claims it
 failed, are on [the DocDec demo](https://sjgant80-hub.github.io/docdecdemo/); the page's scoreboard is generated from a
 copy of its record (`data/docdec-record.json`).

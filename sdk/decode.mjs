@@ -25,9 +25,13 @@ export function decodeRevert(abi, data) {
   }
 }
 
-// A session key's KIND_CALL that the target refuses comes back as the account's CallFailed(bytes reason). The
-// reason is the target's own error: decode it, so the caller sees what refused the call (e.g. the gate's
-// ValidatorNotTrusted), and keep the wrapper in `via`. Anything else, or bytes no ABI knows, passes through.
+// A session key's KIND_CALL that its target refuses comes back in one of two shapes, and both read the same:
+//   - the current AgentAccount re-raises the target's revert data unchanged, so the error already IS the
+//     target's own (e.g. the gate's ValidatorNotTrusted or WorkerNotTrusted): it passes through as it is;
+//   - the AgentAccount deployed before that (the first two Aevum runs) wrapped it as CallFailed(bytes reason):
+//     the reason is decoded, so the caller sees what refused the call, and the wrapper is kept in `via`.
+// A CallFailed whose reason is empty (a target that reverted with no data; the only CallFailed the current
+// account raises from a session call), anything else, or bytes no ABI knows, pass through unchanged.
 export function unwrapCallFailed(error, abi) {
   try {
     if (!error || error.name !== 'CallFailed' || !Array.isArray(error.args) || typeof error.args[0] !== 'string') return error;
@@ -73,7 +77,8 @@ export function replacer(_k, v) {
 }
 
 // A refused call, as a plain Error: .errorName and .args are the contract's custom error, .via is the account's
-// CallFailed wrapper when the refusal came from inside a session key's call, .hash is the reverted transaction
+// CallFailed wrapper when an earlier account wrapped a refusal from inside a session key's call (the current one
+// re-raises the target's error as it is, so .via is null), .hash is the reverted transaction
 // (null for a read). The message names the error and its arguments; it never carries a key.
 export class ContractRevert extends Error {
   constructor(fn, error, { hash = null, block = null } = {}) {

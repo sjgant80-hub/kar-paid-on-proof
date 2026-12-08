@@ -22,7 +22,7 @@ const d = run.readAnswer(job.question, sources);
 const v = run.verifyDeliverable({ question: job.question, sources, deliverable: d });
 if (v.verdict !== 'PASS') fail('the inlined verifier does not pass the fixture answer');
 if (!run.screenInjection(job.injection).flagged) fail('the inlined screen misses the fixture injection');
-const tl = run.runView(data.trail, { dryrun: data.dryrun, verify: data.verify }).timeline;
+const tl = run.runView(data.trail, { dryrun: data.dryrun, verify: data.verify, facts: data.facts }).timeline;
 if (!page.includes(`<ul class="tl" id="timeline">${tl}</ul>`)) fail('the inlined renderer does not reproduce the baked timeline');
 for (const s of data.trail.steps) if (!page.includes(s.hash.slice(0, 10))) fail(`step ${s.step} hash ${s.hash} is not on the page`);
 

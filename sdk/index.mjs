@@ -62,12 +62,15 @@ export function releaseArgs(jobId, texts, answer, claims, { all = false } = {}) 
   ];
 }
 
-// FulfilmentGate.deliverableHashOf: keccak256(abi.encode(questionHash, keccak256(answer), claims))
-export function deliverableHash(question, answer, claims) {
+// FulfilmentGate.deliverableHashOf: keccak256(abi.encode(questionHash, sourcesRoot, keccak256(answer), claims)).
+// sources: the committed documents (their texts), or their sourcesRoot (a 0x bytes32, as getJob returns it). The
+// hash names the sources the answer was judged against, so a PASS on other sources cannot release this job.
+export function deliverableHash(question, sources, answer, claims) {
+  const root = Array.isArray(sources) ? sourcesRoot(sources) : sources;
   return keccak256(
     encodeAbiParameters(
-      [{ type: 'bytes32' }, { type: 'bytes32' }, CLAIMS],
-      [questionHash(question), keccak256(stringToBytes(answer)), claims.map((c) => ({ doc: c.doc, start: c.start, end: c.end }))],
+      [{ type: 'bytes32' }, { type: 'bytes32' }, { type: 'bytes32' }, CLAIMS],
+      [questionHash(question), root, keccak256(stringToBytes(answer)), claims.map((c) => ({ doc: c.doc, start: c.start, end: c.end }))],
     ),
   );
 }

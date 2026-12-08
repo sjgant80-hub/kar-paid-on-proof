@@ -14,13 +14,18 @@ pragma solidity 0.8.24;
 // What this proves: the answer's exact words sit at the stated offsets of the committed sources, and the
 // named verifier signed off. It does not prove the answer is the best one, or that the sources are true.
 //
-// Who picks the validator. The worker names a validator in its listing, and it may name itself. So the
-// buyer has to agree to that validator before any money moves:
-//   - a buyer that is a contract (the agent's smart account) must answer trustsValidator(validator) with
-//     true at openJob, or the job is refused with ValidatorNotTrusted. Its owner keeps that list; the agent's
-//     session key cannot change it. A contract buyer that does not answer trustsValidator cannot open a job.
-//   - a buyer that is a plain key (an EOA) has no list to ask: it chooses the listing, and so the validator,
-//     for itself.
+// Who picks the validator, and who gets paid. The worker names a validator in its listing, and it may name
+// itself; and anyone can list a job naming an honest public validator, then have an injected key buy it with
+// the question and sources the injection supplies. So the buyer has to agree to both before any money moves:
+//   - a buyer that is a contract (the agent's smart account) must answer trustsValidator(validator) with true
+//     at openJob, or the job is refused with ValidatorNotTrusted; and trustsWorker(workerAgentId) with true, or
+//     it is refused with WorkerNotTrusted. Its owner keeps both lists; the agent's session key cannot change
+//     them. A contract buyer that does not answer both cannot open a job.
+//   - a buyer that is a plain key (an EOA) has no list to ask: it chooses the listing, and so the validator
+//     and the worker, for itself.
+// What the verdict names. The deliverable hash commits to the question, the committed sources (sourcesRoot),
+// the answer and its claims. A verifier that was handed other sources (the same bytes at the same offsets, cut
+// differently) signs a different hash, and its PASS cannot release this job.
 // What counts as an answer. The verdict counts only once the listing's validator has answered for this
 // job's worker with responseHash equal to the deliverable hash. A pending request (responseHash still 0,
 // whatever its lastUpdate says, as in the reference ERC-8004 registry) is not an answer, so neither
@@ -49,6 +54,7 @@ interface IValidationRegistryG {
 
 interface IBuyerPolicyG {
     function trustsValidator(address validator) external view returns (bool);
+    function trustsWorker(uint256 workerAgentId) external view returns (bool);
 }
 
 interface IFallmarketG {
@@ -109,6 +115,7 @@ contract FulfilmentGate {
     error ZeroAddress();
     error ListingNotLive();
     error ValidatorNotTrusted(address validator);
+    error WorkerNotTrusted(uint256 workerAgentId);
     error NotAgentWallet();
     error EmptyHash();
     error BadDeadline();
@@ -152,6 +159,7 @@ contract FulfilmentGate {
         (j.workerAgentId, j.validator, j.amount,,,) = IFallmarketG(market).getListing(listingId);
         if (msg.sender.code.length != 0) {
             if (!IBuyerPolicyG(msg.sender).trustsValidator(j.validator)) revert ValidatorNotTrusted(j.validator);
+            if (!IBuyerPolicyG(msg.sender).trustsWorker(j.workerAgentId)) revert WorkerNotTrusted(j.workerAgentId);
         }
         j.listingId = listingId;
         j.buyerAgentId = buyerAgentId;
@@ -222,8 +230,12 @@ contract FulfilmentGate {
         return keccak256(abi.encode(block.chainid, address(this), jobId, deliverableHash));
     }
 
-    function deliverableHashOf(bytes32 questionHash, bytes calldata answer, Claim[] calldata claims) public pure returns (bytes32) {
-        return keccak256(abi.encode(questionHash, keccak256(answer), claims));
+    function deliverableHashOf(bytes32 questionHash, bytes32 sourcesRoot, bytes calldata answer, Claim[] calldata claims)
+        public
+        pure
+        returns (bytes32)
+    {
+        return keccak256(abi.encode(questionHash, sourcesRoot, keccak256(answer), claims));
     }
 
     function getJob(uint256 jobId) external view returns (Job memory) {
@@ -255,7 +267,7 @@ contract FulfilmentGate {
             }
         }
         if (keccak256(abi.encode(hashes)) != j.sourcesRoot) revert SourcesMismatch();
-        if (deliverableHashOf(j.questionHash, answer, claims) != j.deliverableHash) revert DeliverableMismatch();
+        if (deliverableHashOf(j.questionHash, j.sourcesRoot, answer, claims) != j.deliverableHash) revert DeliverableMismatch();
         if (claims.length == 0 || claims.length > MAX_CLAIMS) revert NoClaims();
         bytes memory rebuilt = "";
         for (uint256 i = 0; i < claims.length; i++) {

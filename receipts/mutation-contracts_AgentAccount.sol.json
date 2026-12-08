@@ -1,6 +1,6 @@
 {
  "gate": "kar-paid-on-proof mutation gate",
- "started": "2026-12-08T13:31:19.527Z",
+ "started": "2026-12-08T15:03:08.823Z",
  "witness": "witness",
  "files": [
   {
@@ -9,8 +9,8 @@
     "test/account.test.mjs"
    ],
    "witness": {
-    "total": 18,
-    "killed": 18,
+    "total": 19,
+    "killed": 19,
     "survived": [],
     "ignored": [],
     "score": 1,
@@ -26,7 +26,7 @@
    }
   }
  ],
- "finished": "2026-12-08T13:38:00.411Z",
+ "finished": "2026-12-08T15:08:33.958Z",
  "clean": true,
  "baselineReasons": {
   "about": "Reviewed equivalent mutants: a mutation no test can tell apart from the original because the behaviour is identical. Each needs a written reason. Empty means every mutant must be killed.",

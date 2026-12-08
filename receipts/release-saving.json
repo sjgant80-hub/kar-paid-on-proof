@@ -12,12 +12,12 @@
  ],
  "everyDocumentInFull": {
   "calldataBytes": 7524,
-  "gasUsed": 221760,
+  "gasUsed": 221878,
   "status": "success"
  },
  "onlyCitedInFull": {
   "calldataBytes": 2436,
-  "gasUsed": 138347,
+  "gasUsed": 138465,
   "status": "success"
  },
  "saved": {

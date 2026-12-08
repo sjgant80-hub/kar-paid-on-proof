@@ -16,15 +16,15 @@ const dry = {
 test('the local run renders as local: pending Aevum panel, no explorer links, every hash shown', () => {
   const v = runView(local, { dryrun: dry });
   assert.match(v.badges, /SIMULATED local run · the testnet run is pending/);
-  assert.match(v.badges, /35 transactions/);
-  assert.match(v.badges, /5 refused on-chain/);
-  assert.match(v.badges, /32\/32 checks/);
+  assert.match(v.badges, /40 transactions/);
+  assert.match(v.badges, /6 refused on-chain/);
+  assert.match(v.badges, /42\/42 checks/);
   assert.match(v.aevum, /pill warn">pending/);
   assert.match(v.aevum, /block 3580561/);
   assert.match(v.aevum, /6,492,844/);
   assert.doesNotMatch(v.timeline + v.contracts, /explorer-test\.qday\.info\/tx/);
   for (const s of local.steps) assert.ok(v.timeline.includes(s.hash.slice(0, 10)), s.label);
-  assert.equal((v.timeline.match(/pill bad">refused/g) || []).length, 5);
+  assert.equal((v.timeline.match(/pill bad">refused/g) || []).length, 6);
 });
 
 test('the contracts table carries size, simulated gas, local address and the labelled Aevum prediction', () => {
@@ -140,12 +140,12 @@ test('the comparison carries per-unit numbers from the run and the calculator de
   const v = runView(local, { dryrun: dry, cost: { minutes: '4', rate: '12.71' } });
   assert.match(v.compare, /4 minutes a deliverable = £0\.85 at £12\.71 an hour/);
   assert.match(v.compare, /gas for one paid job end to end/);
-  assert.match(v.compare, /0\.00 paid across 3 attempts \(the largest asked 10,000\.00, one within the cap through a self-validated listing\); 3 reverted transactions/);
-  assert.match(v.kpis, /3 tries, all refused; the largest asked 10,000\.00, one within the cap/);
+  assert.match(v.compare, /0\.00 paid across 4 attempts \(the largest asked 10,000\.00, one within the cap through a self-validated listing, one within the cap through an attacker listing naming the trusted verifier\); 4 reverted transactions/);
+  assert.match(v.kpis, /4 tries, all refused; the largest asked 10,000\.00, two within the cap/);
   const old = standIn(local);
-  old.steps = old.steps.filter((s) => !/ValidatorNotTrusted/.test(JSON.stringify(s.error || '')));
+  old.steps = old.steps.filter((s) => !/ValidatorNotTrusted|WorkerNotTrusted/.test(JSON.stringify(s.error || '')));
   assert.doesNotMatch(runView(old, { dryrun: dry }).compare, /within the cap/, 'a record without the trust refusal claims no within-cap refusal');
-  assert.match(v.compare, /35 public transactions/);
+  assert.match(v.compare, /40 public transactions/);
 });
 
 test('the explorer note says what the verifier attempt did, and only after an Aevum run', () => {
@@ -164,7 +164,7 @@ test('esc escapes every HTML-significant character', () => {
 });
 
 // ── what the judges asked for ────────────────────────────────────────────────
-import { docdecBoard, contractFacts, calldataNote, trustNote, recheckPlan, receiptDiffs, balanceDiff, balanceOfData, refusalReason, rolesView, tokenAmount, units2, human6 } from '../page/render.mjs';
+import { docdecBoard, contractFacts, calldataNote, trustNote, recheckPlan, receiptDiffs, balanceDiff, balanceOfData, refusalReason, rolesView, tokenAmount, units2, human6, errOf } from '../page/render.mjs';
 const aevum = JSON.parse(readFileSync('runs/aevum.json', 'utf8'));
 const art = (n) => JSON.parse(readFileSync(`artifacts/${n}.json`, 'utf8')).abi;
 // a record as the next run will look: a third injection refused by the trusted-validator check
@@ -179,8 +179,9 @@ test('the hero lists every refusal in the record, whatever the run holds, with b
   for (const s of aevum.steps.filter((x) => x.status === 'reverted')) assert.ok(v.heroProof.includes(`${aevum.explorer}/tx/${s.hash}`), s.label);
   assert.match(v.heroProof, /<td class="meta blk">block /);
   assert.match(v.heroProof, /<div class="scroll"><table class="keytx">/);
-  assert.match(v.heroProof, /decodes the refusal itself/);
+  assert.match(v.heroProof, /names the refusal itself/);
   assert.match(v.heroProof, /id="recheckBtn" type="button" hidden/, 'the re-check button stays hidden until the script can run it');
+  assert.ok(v.heroProof.indexOf('id="recheckBtn"') < v.heroProof.indexOf('class="keytx"'), 'the re-check button sits above the proof table, near the top on a phone');
   const t = runView(withTrust(aevum), {});
   assert.match(t.heroProof, /Injection refused: a self-validated listing/);
   assert.match(t.heroProof, /pill bad">ValidatorNotTrusted/);
@@ -203,11 +204,26 @@ test('every role is listed with its explorer link; the balance headers open each
   for (const a of [aevum.roles.principal, aevum.contracts.AgentAccount, aevum.contracts.FulfilmentGate, aevum.roles.worker, aevum.roles.attacker]) assert.ok(v.states.includes(`${aevum.explorer}/address/${a}?tab=token_transfer`), a);
 });
 
-test('the curl line re-reads a real recorded balance: the worker, at the release block', () => {
+test('the curl line re-reads a real recorded balance, and says the exact value the chain returns there, and why', () => {
   const v = runView(aevum, {});
-  const st = aevum.states.find((x) => x.step === 'S8');
+  const i = aevum.states.findIndex((x) => x.step === 'S8');
+  const st = aevum.states[i];
+  const hex = (x) => '0x' + BigInt(Math.round(Number(x) * 1e6)).toString(16);
   assert.ok(v.curlLine.includes(balanceOfData(aevum.roles.worker)));
   assert.ok(v.curlLine.includes('0x' + st.block.toString(16)));
+  assert.ok(v.curlLine.includes(`the chain returns ${hex(st.balances.worker)} (padded to 32 bytes)`), 'the value at that block, from the record');
+  assert.ok(v.curlLine.includes(`= ${st.balances.worker} tUSD8`));
+  assert.doesNotMatch(v.curlLine, /so 0xf4240 = 1\.00$/m, 'no hard-coded expectation');
+  const w0 = Number(aevum.states[0].balances.worker);
+  if (w0 > 0) assert.match(v.curlLine, new RegExp(`already held ${w0.toFixed(2)} before this run`));
+  const prev = aevum.states[i - 1];
+  if (prev.balances.worker !== st.balances.worker) assert.ok(v.curlLine.includes(`At block ${prev.block}`) && v.curlLine.includes(`returns ${hex(prev.balances.worker)} = ${prev.balances.worker}`));
+  // a fresh wallet: no "held before" line, and the value is what the record says
+  const fresh = JSON.parse(JSON.stringify(standIn(local)));
+  const fv = runView(fresh, {});
+  const fs8 = fresh.states.find((x) => x.step === 'S8');
+  assert.ok(fv.curlLine.includes(`the chain returns ${hex(fs8.balances.worker)}`));
+  assert.doesNotMatch(fv.curlLine, /already held/);
   assert.match(runView(local, {}).curlLine, /not recorded yet/);
 });
 
@@ -216,6 +232,11 @@ test('an earlier run is shown as history, superseded, with its explorer link; th
   const v = runView(aevum, { history: [old] });
   assert.match(v.history, /earlier run, superseded/);
   assert.match(v.history, /1 Dec 2026/);
+  assert.doesNotMatch(v.history, /runs\/aevum-/, 'no file link when the record does not say where it is kept');
+  const kept = runView(aevum, { history: [{ ...old, file: 'aevum-2026-12-01.json', steps: old.steps.filter((s) => (s.error || {}).name !== 'ValidatorNotTrusted' && !(s.error || {}).via) }] }).history;
+  assert.ok(kept.includes('https://github.com/sjgant80-hub/kar-paid-on-proof/blob/main/runs/aevum-2026-12-01.json'), 'the kept record is linked');
+  assert.match(kept, /<code>node tools\/verify-run\.mjs runs\/aevum-2026-12-01\.json<\/code>/);
+  if (aevum.steps.some((s) => (errOf(s) || {}).name === 'ValidatorNotTrusted')) assert.match(kept, /adds a refusal the earlier run did not have: ValidatorNotTrusted \(a self-validated listing\)/);
   assert.ok(v.history.includes(`${aevum.explorer}/address/0x${'12'.repeat(20)}`));
   assert.equal(runView(aevum, { history: [aevum] }).history, '');
   assert.equal(runView(aevum, {}).history, '');
@@ -225,9 +246,13 @@ test('the calldata caveat and the trust note read true for whichever record and 
   const now = contractFacts({ AgentAccount: art('AgentAccount'), FulfilmentGate: art('FulfilmentGate'), Fallmarket: art('Fallmarket') });
   const newAbi = { AgentAccount: [{ type: 'error', name: 'ValidatorNotTrusted', inputs: [] }], FulfilmentGate: [{ type: 'function', name: 'release', inputs: [{ type: 'uint256' }, { type: 'bytes[]' }, { type: 'bytes32[]' }, { type: 'bytes' }, { type: 'tuple[]', components: [{ type: 'uint32' }] }] }] };
   const next = contractFacts(newAbi);
-  assert.deepEqual(next, { trustList: true, citedOnly: true });
+  assert.equal(next.trustList, true);
+  assert.equal(next.citedOnly, true);
+  assert.equal(next.workerList, false);
+  assert.equal(next.errors.ValidatorNotTrusted, 'ValidatorNotTrusted()');
   assert.equal(typeof now.trustList, 'boolean');
-  assert.deepEqual(contractFacts({}), { trustList: false, citedOnly: false });
+  const none = contractFacts({});
+  assert.deepEqual([none.trustList, none.workerList, none.citedOnly], [false, false, false]);
   // the first testnet run (8 Dec, on the earlier contracts), kept in runs/aevum-2026-12-08.json, is the old record
   const first = JSON.parse(readFileSync(existsSync('runs/aevum-2026-12-08.json') ? 'runs/aevum-2026-12-08.json' : 'runs/aevum.json', 'utf8'));
   // old contracts: every committed document goes on-chain
@@ -238,8 +263,10 @@ test('the calldata caveat and the trust note read true for whichever record and 
   assert.match(calldataNote(withTrust(first), next), /only the documents the answer cites go on-chain in full/);
   assert.match(trustNote(first, {}), /would be paid, up to the session cap/);
   assert.match(trustNote(first, next), /This recorded run predates that check/);
-  assert.match(trustNote(withTrust(first), next), /refused on-chain, <code>ValidatorNotTrusted<\/code>/);
-  assert.match(trustNote(withTrust(first), next), /only for accounts whose owner sets that list/);
+  assert.match(trustNote(withTrust(first), next), /refused on-chain \(<code>ValidatorNotTrusted<\/code>/);
+  assert.match(trustNote(withTrust(first), next), /The list fails closed: an account whose owner has trusted no validator cannot open a job at all/);
+  assert.doesNotMatch(trustNote(withTrust(first), next), /only for accounts whose owner sets that list|an account with no list is protected/, 'the list fails closed; it is not opt-in');
+  assert.match(trustNote(withTrust(first), next), /Trust is checked once, when the job opens/);
   const v = runView(first, { facts: now });
   assert.match(v.ctoLine, /keep caps small/);
   assert.match(v.faqStolen, /keep caps small/);
@@ -247,7 +274,7 @@ test('the calldata caveat and the trust note read true for whichever record and 
   assert.match(runView(withTrust(first), { facts: next }).ctoLine, /a job whose validator the owner trusts/);
   if (trustNote(aevum, now).includes('ValidatorNotTrusted')) {
     assert.match(calldataNote(aevum, now), /only the documents the answer cites go on-chain in full/);
-    assert.match(trustNote(aevum, now), /refused on-chain, <code>ValidatorNotTrusted<\/code>/);
+    assert.match(trustNote(aevum, now), /refused on-chain \(<code>ValidatorNotTrusted<\/code>/);
     assert.match(runView(aevum, { facts: now }).ctoLine, /a job whose validator the owner trusts/);
   }
 });
@@ -284,12 +311,16 @@ test('the spending wall asks for a real amount instead of predicting on garbage'
   assert.equal(tokenAmount(null), null);
 });
 
-test('malformed claims get a plain message with the shape to use', () => {
+test('malformed claims get a plain message with the shape to use: unreadable JSON, and JSON that is not a list', () => {
   const p = aevum.deliverables.job1;
-  for (const c of ['{not json', '{"doc":1}', '"text"', '42']) {
+  const r0 = verifyView(p.question, job.sources, p.answer, '{not json');
+  assert.equal(r0.cls, 'FAIL');
+  assert.match(r0.text, /The claims box is not valid JSON\. It should look like \[\{"doc":0,"start":0,"end":12\}\]/);
+  for (const c of ['{"doc":1}', '"text"', '42', 'null']) {
     const r = verifyView(p.question, job.sources, p.answer, c);
     assert.equal(r.cls, 'FAIL', c);
-    assert.match(r.text, /The claims box is not valid JSON\. It should look like \[\{"doc":0,"start":0,"end":12\}\]/);
+    assert.match(r.text, /^The claims box must be a list in square brackets, like \[\{"doc":0,"start":0,"end":12\}\]/, c);
+    assert.doesNotMatch(r.text, /not valid JSON/, `${c} is valid JSON`);
   }
 });
 
@@ -323,4 +354,15 @@ test('a wallet reused from an earlier run: the page reports what this run paid, 
   assert.match(v.final, /2\.00 <small>\+1\.00 in this run; 1\.00 held before it<\/small>/);
   const fresh = runView(local, { dryrun: dry });
   assert.doesNotMatch(fresh.kpis + fresh.final, /held before/, 'a fresh wallet carries no note');
+});
+
+test('the verifier\'s rules on the page are the kernel\'s own: every rule the chain does not re-run is named', async () => {
+  const { onQuestionRule } = await import('../page/render.mjs');
+  const { RULES } = await import('../sdk/verify.mjs');
+  const line = onQuestionRule();
+  const off = RULES.filter((r) => !r.chain);
+  assert.ok(off.length >= 4);
+  for (const r of off) assert.ok(line.includes(r.text), r.id);
+  for (const r of RULES.filter((x) => x.chain)) assert.ok(!line.includes(r.text), 'a rule the chain re-runs is not listed as signed only: ' + r.id);
+  assert.match(line, new RegExp(`signs ${off.length} judgements the chain does not re-run`));
 });

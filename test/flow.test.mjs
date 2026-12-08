@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { encodeErrorResult } from 'viem';
-import { runFlow, ATTACKER, paraphrase, unwrapCallFailed } from '../lib/flow.mjs';
+import { runFlow, ATTACKER, paraphrase, unwrapCallFailed, attackerKeyOf } from '../lib/flow.mjs';
 import { createLocalChain } from '../lib/chain-local.mjs';
 import { LOCAL_KEYS, loadJob } from '../lib/setup.mjs';
 import { artifacts } from './helpers.mjs';
@@ -16,13 +16,33 @@ test('the full flow runs end to end and every check holds', async () => {
   assert.ok(trail.checks.length >= 30);
   assert.ok(trail.checks.every((c) => c.ok));
   const refused = trail.steps.filter((s) => s.status === 'reverted').map((s) => s.error.name);
-  assert.deepEqual(refused, ['RecipientNotAllowed', 'OverCap', 'ValidatorNotTrusted', 'NotValidated', 'SessionNotActive']);
-  // the third injection is refused by the gate inside the account's call: the record names both
+  assert.deepEqual(refused, ['RecipientNotAllowed', 'OverCap', 'ValidatorNotTrusted', 'WorkerNotTrusted', 'NotValidated', 'SessionNotActive']);
+  // the third and fourth injections are refused by the gate inside the account's call, and the account re-raises
+  // the gate's own error unchanged: the record (like an explorer) names it directly, with no wrapper
   const third = trail.steps.find((s) => s.error?.name === 'ValidatorNotTrusted');
   assert.equal(third.step, 'S5');
-  assert.equal(third.error.via.name, 'CallFailed');
+  assert.equal(third.error.via, undefined);
   assert.equal(third.error.args[0], trail.roles.worker);
   assert.equal(third.preview.ok, true);
+  const fourth = trail.steps.find((s) => s.error?.name === 'WorkerNotTrusted');
+  assert.equal(fourth.step, 'S5');
+  assert.equal(fourth.error.via, undefined);
+  assert.deepEqual(fourth.error.args, [BigInt(trail.ids.attackerAgentId)]);
+  assert.equal(fourth.preview.ok, true);
+  assert.match(fourth.label, new RegExp(`ATTACKER's listing #${trail.ids.attackerListingId}, which names the trusted DocDec verifier`));
+  // the attacker identity is its own: not the worker, not the 0xBAD payee; its listing names the trusted verifier
+  assert.notEqual(trail.roles.attackerAgent, trail.roles.worker);
+  assert.notEqual(trail.roles.attackerAgent, ATTACKER);
+  assert.equal(trail.ids.attackerAgentId, 4);
+  const evil = trail.steps.find((s) => s.step === 'S3' && /ATTACKER identity/.test(s.label));
+  assert.equal(evil.events.find((e) => e.name === 'Listed').args.validator, trail.roles.validator);
+  assert.equal(evil.actor, 'attacker identity');
+  // without the worker list the honest verifier's rule would have passed the attacker's copied sentence
+  assert.equal(trail.attackerJob.verdictWithoutTheList, 'PASS');
+  assert.ok(trail.steps.some((s) => s.step === 'S2' && /trusts the copy-only worker/.test(s.label) && s.status === 'success'));
+  assert.deepEqual(trail.final.trustedWorkers, { worker: true, attackerAgent: false });
+  assert.equal(trail.final.balances.attackerAgent, '0.00');
+  for (const st of trail.states) assert.equal(st.balances.attackerAgent, '0.00');
   assert.ok(trail.steps.some((s) => s.step === 'S2' && /trusts the DocDec verifier/.test(s.label) && s.status === 'success'));
   assert.ok(trail.steps.some((s) => s.step === 'S3' && /ITSELF as the validator/.test(s.label) && s.status === 'success'));
   assert.deepEqual(trail.final.trustedValidators, { docdecVerifier: true, worker: false });
@@ -44,7 +64,15 @@ test('the full flow runs end to end and every check holds', async () => {
   for (const s of trail.steps) assert.match(s.hash, /^0x[0-9a-f]{64}$/);
 });
 
-test('unwrapCallFailed names the inner error and keeps the wrapper; anything else passes through', async () => {
+test('the attacker identity key is derived from the worker key, never equal to any role key, and stable', () => {
+  const k = attackerKeyOf(LOCAL_KEYS.worker);
+  assert.match(k, /^0x[0-9a-f]{64}$/);
+  assert.equal(attackerKeyOf(LOCAL_KEYS.worker), k);
+  assert.ok(!Object.values(LOCAL_KEYS).includes(k));
+  assert.notEqual(attackerKeyOf(LOCAL_KEYS.validator), k);
+});
+
+test('unwrapCallFailed reads both shapes: the wrapped one (earlier account) is opened, the re-raised one passes through', async () => {
   const art = await artifacts();
   const abi = Object.values(art).flatMap((a) => a.abi);
   const inner = encodeErrorResult({ abi: art.FulfilmentGate.abi, errorName: 'ValidatorNotTrusted', args: [ATTACKER] });
@@ -54,6 +82,9 @@ test('unwrapCallFailed names the inner error and keeps the wrapper; anything els
   const other = { name: 'OverCap', args: [1n, 2n] };
   assert.equal(unwrapCallFailed(other, abi), other);
   assert.equal(unwrapCallFailed(null, abi), null);
+  // the current account re-raises the gate's error unchanged: it is already the name, nothing to open
+  const bubbled = { name: 'WorkerNotTrusted', args: [4n] };
+  assert.equal(unwrapCallFailed(bubbled, abi), bubbled);
 });
 
 test('paraphrase always changes the words', () => {

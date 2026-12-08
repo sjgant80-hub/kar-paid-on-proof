@@ -15,12 +15,13 @@ import { join, resolve } from 'node:path';
 import { run as solRun } from './sol-mutate.mjs';
 
 export const MAP = [
-  { file: 'sdk/verify.mjs', tests: ['test/kernels.test.mjs'], fuzz: ['verifyDeliverable', 'terms', 'coverage', 'locate', 'sentences', 'isWholeSentence'] },
+  { file: 'sdk/verify.mjs', tests: ['test/kernels.test.mjs'], fuzz: ['verifyDeliverable', 'terms', 'coverage', 'locate', 'sentences', 'isWholeSentence', 'sentenceAt', 'echoes'] },
   { file: 'sdk/reader.mjs', tests: ['test/kernels.test.mjs'], fuzz: ['readAnswer'] },
   { file: 'sdk/policy.mjs', tests: ['test/kernels.test.mjs'], fuzz: ['checkSessionAction', 'screenInjection'] },
   { file: 'sdk/cost.mjs', tests: ['test/cost.test.mjs'], fuzz: ['staffTime'] },
   { file: 'sdk/decode.mjs', tests: ['test/client.test.mjs'], fuzz: ['decodeLogs', 'decodeRevert', 'unwrapCallFailed', 'revertDataOf', 'revertOf', 'replacer'] },
   { file: 'sdk/client.mjs', tests: ['test/client.test.mjs'] },
+  { file: 'lib/recover-escrow.mjs', tests: ['test/recover.test.mjs'] },
   { file: 'contracts/FulfilmentGate.sol', tests: ['test/gate.test.mjs'], sol: true },
   { file: 'contracts/AgentAccount.sol', tests: ['test/account.test.mjs'], sol: true },
   { file: 'contracts/AgentIdentityRegistry.sol', tests: ['test/identity.test.mjs'], sol: true },
