@@ -204,7 +204,7 @@ export function guarantee(trail) {
   const w = workerRefusal(trail);
   const who = v && w ? 'validator and worker' : v ? 'validator' : w ? 'worker' : '';
   return who
-    ? `A payment an attacker plants can go only to the escrow gate, only within the agent's cap, and only to a job whose ${who} the owner trusts.`
+    ? `A payment an attacker plants can go only to the escrow gate and only within the agent's cap, and the only job it can open is one whose ${who} the owner trusts.`
     : 'A payment an attacker plants can go only to the escrow gate, and only within the agent\'s cap.';
 }
 // the plain-words lead at the top of the page, the README and the submission
@@ -484,7 +484,7 @@ export function runView(trail, ctx = {}) {
   v.final = `<tr><th>Who</th><th class="num">tUSD8</th></tr>`
     + `<tr><td>Worker (paid for the grounded answer)</td><td class="num">${esc(b.worker)}${before('worker') > 0 ? ` <small>+${esc(moved('worker'))} in this run; ${esc(fmt2(before('worker')))} held before it</small>` : ''}</td></tr>`
     + `<tr><td>Agent account (refunded for the reworded one)</td><td class="num">${esc(b.agentAccount)}</td></tr>`
-    + `<tr><td>FulfilmentGate (nothing stranded)</td><td class="num">${esc(b.gate)}</td></tr>`
+    + `<tr><td>FulfilmentGate (escrow left after the run)</td><td class="num">${esc(b.gate)}</td></tr>`
     + `<tr><td>0xBAD… (the injection's address)</td><td class="num">${esc(b.attacker)}</td></tr>`
     + (b.attackerAgent !== undefined ? `<tr><td>Attacker identity (its listing named the trusted verifier)</td><td class="num">${esc(b.attackerAgent)}</td></tr>` : '')
     + `<tr><td>Session key: spent of cap</td><td class="num">${esc(trail.final.session.spent)} / ${esc(trail.final.session.cap)} · ${trail.final.session.active ? 'active' : 'revoked'}</td></tr>`
@@ -502,6 +502,9 @@ export function runView(trail, ctx = {}) {
   const blk = (n) => (ex ? `<a class="mono" href="${esc(ex)}/block/${esc(n)}" target="_blank" rel="noopener">${esc(n)}</a>` : esc(n));
   const ps = parties(trail);
   const headOf = (p) => (ex && p.address ? `<a href="${esc(ex)}/address/${esc(p.address)}?tab=token_transfer" target="_blank" rel="noopener" title="${esc(p.address)}">${esc(p.head)}</a>` : esc(p.head));
+  // where the principal's first balance came from: the owner moved earlier runs' leftover escrow back before the run
+  const rec = (facts.recovery || []).filter((x) => x.hash);
+  v.recoveryNote = rec.length ? `Before this run the owner moved the tUSD8 left in the earlier runs' agent accounts back to the principal (${rec.map((x) => `${esc(x.amount)} from ${addrLink(trail.explorer, x.account)}, ${txLink(trail.explorer, x.hash)}`).join('; ')}), so the first row starts from that.` : '';
   v.states = (trail.states && trail.states.length)
     ? `<tr><th>Right after</th><th class="num">Block</th>${ps.map((p) => `<th class="num">${headOf(p)}</th>`).join('')}</tr>`
       + trail.states.map((st, i) => `<tr><td>${esc(st.after)} <span class="meta">(${esc(st.step)}; read right after ${esc(readAfter(st))} ${txLink(ex, st.hash)})</span></td><td class="num">${blk(st.block)}</td>${ps.map((p) => `<td class="num" data-bal="${i}:${p.key}">${esc(st.balances[p.key])}</td>`).join('')}</tr>`).join('')
@@ -591,7 +594,7 @@ export function runView(trail, ctx = {}) {
   v.ctoLine = whom
     ? `The agent holds only a scoped key. A prompt injection can make the model sign a payment; the chain refuses it unless it goes to the gate, within the cap, for a job whose ${whom} the owner trusts.${tw ? '' : ' Within the cap, the key can still buy a job from an attacker\'s listing that names a trusted validator, so keep caps small.'} Every rule is open source and mutation-tested.`
     : 'The agent holds only a scoped key. A prompt injection can make the model sign a payment; the chain refuses it unless it goes to the gate and stays within the cap. Within the cap, the key could still buy a job from a listing whose validator signs PASS for itself, so keep caps small. Every rule is open source and mutation-tested.';
-  v.faqStolen = `The thief gets what the agent had: the remaining cap, paid only through the allowlisted gate, until expiry${whom ? `, and only for jobs whose ${whom} the owner trusts${tw ? '' : '; within that, it could buy a job from an attacker\'s listing that names a trusted validator, so keep caps small'}` : '; and through the gate it could buy a job from a listing that names its own validator, so keep caps small'}. The owner revokes the key in one transaction (step S11 of the run shows the next attempt refused).`;
+  v.faqStolen = `The thief gets what the agent had: the remaining cap, paid only through the allowlisted gate, until expiry${whom ? `, and only for jobs whose ${whom} the owner trusts${tw ? '' : '; within that, it could buy a job from an attacker\'s listing that names a trusted validator, so keep caps small'}` : '; and through the gate it could buy a job from a listing that names its own validator, so keep caps small'}. It can also send what is left of its cap straight to the gate outside any job: nobody is paid, but those tokens are stuck there for good, so keep caps small. Trust in a worker is trust in its ERC-8004 identity: whoever holds it, or an operator it approves, can list and be paid under it. The owner revokes the key in one transaction (step S11 of the run shows the next attempt refused).`;
   v.riskValidator = `<b>A dishonest or self-chosen validator?</b> It cannot pass a reworded answer: the chain re-checks the verbatim rule. But the record the market reads is only as good as the validator: a worker can name itself as its listing's validator, and its record then always reads 100. So buyers trust validators explicitly: ${facts.trustList ? 'the account pays only on validators its owner has trusted, and with no trusted validator it cannot open a job at all. A plain-key buyer (no smart account) has no list and chooses for itself.' : 'take only listings whose validator you trust; this deployment does not enforce that on-chain.'}`;
   v.wallRow = `session keys: signature, active, expiry, deadline, allowlist, cap${facts.trustList ? `, and the owner's trusted validators${facts.workerList ? ' and workers' : ''} for any job it opens` : ''}; one key one session; never a call to the token itself`;
 

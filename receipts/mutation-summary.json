@@ -55,6 +55,6 @@
    "witness": "13/13"
   }
  },
- "recordCommit": "bf64ed489291bbef4b6f70de06fb16fe1494e21c",
- "contractsMatchRecord": false
+ "recordCommit": "428e8f9221cc356b147c267297ba0235fb4332b5",
+ "contractsMatchRecord": true
 }

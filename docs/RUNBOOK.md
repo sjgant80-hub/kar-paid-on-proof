@@ -30,8 +30,8 @@ node flow.mjs --network local   # a local Shanghai EVM: no keys, no funds, no ne
 npm test                        # every contract and kernel test
 ```
 
-This writes `runs/local.json`. It is not the testnet: it deploys its own stand-in for tUSD8, so it has two more
-transactions than a testnet run.
+This writes `runs/local.json`. It is not the testnet: it deploys and mints its own stand-in for tUSD8 and sends
+gas to the worker and the validator, so it has more transactions than a testnet run.
 
 ## 3. Make test keys
 

@@ -5,7 +5,7 @@ every transaction hash linked to the explorer, the balances block by block, the 
 re-checks the whole record against Aevum while you watch.
 
 <!--LEAD-->
-An AI agent hires another agent to do a job. The money sits in escrow and is released only when a checker confirms the answer really came from the agreed documents. A payment an attacker plants can go only to the escrow gate, only within the agent's cap, and only to a job whose validator and worker the owner trusts.
+An AI agent hires another agent to do a job. The money sits in escrow and is released only when a checker confirms the answer really came from the agreed documents. A payment an attacker plants can go only to the escrow gate and only within the agent's cap, and the only job it can open is one whose validator and worker the owner trusts.
 <!--/LEAD-->
 
 The run was recorded on **QDay Aevum testnet** (chain 44005) with its **tUSD8** test token, for the Aevum Builder
@@ -24,6 +24,8 @@ npm ci && node tools/verify-run.mjs
 
 <!--HISTORY-->
 `node tools/verify-run.mjs runs/aevum-2026-12-08.json` re-checks an earlier testnet run, 8 Dec 2026 (commit 0db0987, 30 transactions), kept as history: it ran on its own contracts and was superseded by the run above.
+
+`node tools/verify-run.mjs runs/aevum-2026-12-08T13-51-44-459Z.json` re-checks an earlier testnet run, 8 Dec 2026 (commit bf64ed4, 33 transactions), kept as history: it ran on its own contracts and was superseded by the run above.
 <!--/HISTORY-->
 
 `tools/verify-run.mjs` reads `runs/aevum.json` and asks Aevum's public RPC (`https://rpc-test.qday.info`): every
@@ -92,7 +94,7 @@ node flow.mjs --network local      # SIMULATED: the whole flow on an in-process 
 npm test                           # every contract and kernel test
 ```
 
-The local run has two more transactions than the testnet run: it deploys and mints its own stand-in for tUSD8. It
+The local run has more transactions than the testnet run: it deploys and mints its own stand-in for tUSD8, and sends gas to the worker and the validator, which on the recorded testnet run already held gas from the earlier runs. It
 rewrites the committed `runs/local.json` with fresh hashes and a fresh timestamp each time (`git checkout runs/local.json`
 puts it back).
 
@@ -196,7 +198,7 @@ config. Install from this repo: `npm i github:sjgant80-hub/kar-paid-on-proof`, t
   operators witness does not flip (`!=`, `+=`, `++`, deleting a `revert`, dropping a `!`, `true`/`false`), then fuzzes
   every kernel. CI runs it on every push; receipts are uploaded. Mutation testing measures how strong the tests are,
   not whether the design is sound.
-- **Last CI mutation run quoted:**<!--GATE--> CI run 48095044441 (commit 8d19253): FulfilmentGate 42/42 + 57/57 · AgentAccount 19/19 + 36/36 · AgentIdentityRegistry 23/23 + 33/33 · ValidationRegistry 16/16 + 17/17 · Fallmarket 13/13 + 19/19 · verify 65/65 · reader 7/7 · policy 14/14 · cost 6/6 · decode 21/21 · client 12/12 · recover-escrow 13/13 (contracts: witness + Solidity operators). 413 mutants, all killed, none baselined; every fuzzed kernel (5) never throws. CLEAN. Run: https://github.com/sjgant80-hub/kar-paid-on-proof/actions/runs/48095044441. The recorded run is from commit 428e8f9; this summary was made without comparing the two, so it does not say whether they deployed the same contracts.<!--/GATE-->
+- **Last CI mutation run quoted:**<!--GATE--> CI run 48095044441 (commit 8d19253): FulfilmentGate 42/42 + 57/57 · AgentAccount 19/19 + 36/36 · AgentIdentityRegistry 23/23 + 33/33 · ValidationRegistry 16/16 + 17/17 · Fallmarket 13/13 + 19/19 · verify 65/65 · reader 7/7 · policy 14/14 · cost 6/6 · decode 21/21 · client 12/12 · recover-escrow 13/13 (contracts: witness + Solidity operators). 413 mutants, all killed, none baselined; every fuzzed kernel (5) never throws. CLEAN. Run: https://github.com/sjgant80-hub/kar-paid-on-proof/actions/runs/48095044441. The contracts it tested are the ones the recorded run deployed: contracts/ is unchanged from commit 428e8f9 (the run) to 8d19253 (this CI run).<!--/GATE-->
   After CI's mutation jobs finish on a new commit, `node tools/gate-summary.mjs` (needs the GitHub CLI, signed in)
   downloads that run's receipts, rewrites `receipts/mutation-summary.json`, and rebuilds the page, this line, CLAIMS.md
   P11 and `docs/SUBMISSION.md` from it. A test fails while the summary names a commit older than the last change to

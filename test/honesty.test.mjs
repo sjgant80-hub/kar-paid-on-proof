@@ -37,7 +37,7 @@ nextFacts.selectors = Object.fromEntries(Object.entries(nextFacts.errors).map(([
 
 test('the guarantee is as wide as the refusals in the record, never wider', () => {
   const g = guarantee(aevum);
-  assert.match(g, /can go only to the escrow gate, only within the agent's cap/);
+  assert.match(g, /can go only to the escrow gate(?:,| and) only within the agent's cap/);
   assert.equal(/whose validator the owner trusts/.test(g), Boolean(trustRefusal(aevum)));
   assert.doesNotMatch(g, /worker/, 'this record shows no trusted-worker refusal');
   assert.match(guarantee(nextRecord(aevum)), /whose validator and worker the owner trusts/);
@@ -230,4 +230,17 @@ test('explorer-decodes reads the error name from the explorer\'s decoded revert 
   const d = await decodes(t, async (u) => { seen.push(u); if (u.endsWith('0xEF')) throw new Error('down'); return { revert_reason: { method_call: 'OverCap(uint256 a, uint256 b)' } }; });
   assert.deepEqual(d, { '0xab': 'OverCap', '0xef': null });
   assert.deepEqual(seen, ['https://x.test/api/v2/transactions/0xAB', 'https://x.test/api/v2/transactions/0xEF']);
+});
+
+test('the final walk\'s truths stay on the page: the stranding limit, where the principal\'s first balance came from, every earlier run', () => {
+  const v = runView(current, { facts: loadFacts(), history: loadPageData().history });
+  assert.match(v.faqStolen, /send what is left of its cap straight to the gate outside any job: nobody is paid, but those tokens are stuck there for good/);
+  assert.match(v.faqStolen, /Trust in a worker is trust in its ERC-8004 identity/);
+  assert.doesNotMatch(v.final, /nothing stranded/, 'the gate holding 0.00 after the run is a reading, not a guarantee');
+  if (hasWorkerCheck(current)) assert.match(guarantee(current), /and the only job it can open is one whose validator and worker the owner trusts/);
+  const rec = [{ account: '0x' + '11'.repeat(20), amount: '1.00', hash: '0x' + 'aa'.repeat(32), ok: true, action: 'recovered' }];
+  assert.match(runView(current, { facts: { ...loadFacts(), recovery: rec } }).recoveryNote, /Before this run the owner moved the tUSD8 left in the earlier runs' agent accounts back to the principal \(1\.00 from/);
+  assert.equal(runView(current, { facts: { ...loadFacts(), recovery: [] } }).recoveryNote, '', 'no recovery, no note');
+  const archived = readdirSync('runs').filter((f) => /^aevum-.+\.json$/.test(f)).length;
+  assert.equal(loadPageData().history.filter((h) => h.network === 'aevum' && h.started !== current.started).length, archived, 'every archived run, the timestamped one too, is in the history');
 });

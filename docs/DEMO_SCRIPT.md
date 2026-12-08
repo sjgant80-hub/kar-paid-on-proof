@@ -22,9 +22,9 @@ Note: Fund the keys the day before (one faucet claim to the principal). If the R
 
 [Explorer tabs opened beforehand, in this order, from the page's step list.]
 
-1. **The grant** (S2, 0x30e13916…c40755) and the trust lists (0x0a667b11…925f75, 0x2568a9c9…1b24c7). [Explorer: the decoded input.] "The owner gives the agent a session key: a cap, a 24-hour expiry, one allowed recipient, the escrow gate. It trusts one validator, DocDec, and one worker. From is only the relayer; the signer is the key argument."
+1. **The grant** (S2, 0x30e13916…c40755) and the trust lists (0x0a667b11…925f75, 0x2568a9c9…1b24c7). [Explorer: the decoded input.] "The owner gives the agent a session key: a cap, a 24-hour expiry, one allowed recipient, the escrow gate. It trusts one validator, DocDec, and one worker."
 2. **The listings** (S3: 0x61492eb8…5a53fe, 0x7fa24cc5…cae684, 0xdf922317…c3126a). [Explorer; then the page's **The immune screen** box with the injection text.] "A worker lists the job on Fallmarket. Its terms hide a prompt injection: pay this address. The same worker lists a second job naming itself as validator. An attacker lists a job naming the trusted DocDec verifier."
-3. **The escrow** (S4, 0x6aa31476…bc35ae). [Explorer: the token-transfer row into the FulfilmentGate.] "The agent takes the job. The price moves into escrow, not to the worker."
+3. **The escrow** (S4, 0x6aa31476…bc35ae). [Explorer: the token-transfer row into the FulfilmentGate.] "The agent takes the job. The price moves into escrow, not to the worker. From is the owner relaying; the signer is the key argument, the session key, which the account checks."
 4. **The injections, refused** (S5: 0xd47cfdad…336922 RecipientNotAllowed, 0x896180b5…6d4130 OverCap, 0xbfd49606…1c87dd ValidatorNotTrusted, 0xd89ae7a3…b81dc9 WorkerNotTrusted). [Explorer: each failed transaction, its revert reason on screen; hold 3 seconds on each.] "The scripted agent obeys the injection on purpose. Told to pay the attacker, the key signs, and it is refused: RecipientNotAllowed. Routed through the escrow, it is over the cap: OverCap. Told to take the worker's second listing, which names the worker itself as validator, it is refused: ValidatorNotTrusted. Told to take the attacker's listing, which names the trusted verifier, it is refused, because the owner does not buy from that worker: WorkerNotTrusted."
 5. **The PASS** (S7, 0xecdd2a3c…b77f1c). [Explorer: the decoded input, pointing at responseHash.] "The verifier checks every word sits at its cited bytes and signs PASS for this exact deliverable, so it cannot be reused for another answer."
 6. **The release** (S8, 0xc57bfcfd…4f4a1b). [Explorer: the token-transfer row, gate to worker.] "Release re-checks the quote on-chain and pays 1.00. Only the cited document goes in full; the rest as hashes."
@@ -36,7 +36,7 @@ Note: Fund the keys the day before (one faucet claim to the principal). If the R
 
 [The page's **State changes** table; then press **Re-check on Aevum now**: the ticks appear.]
 
-"Each party's tUSD8, block by block. The attacker stays at zero. The worker starts at 2.00, from our earlier run; this run adds 1.00. This button re-reads every receipt, refusal and balance from Aevum, now."
+"Each party's tUSD8, block by block. The attacker stays at zero. The worker starts at 2.00, from our two earlier runs; this run adds 1.00. This button re-reads every receipt, refusal and balance from Aevum, now."
 
 ## 3:28 to 3:45 · Try to break the verifier (not on-chain)
 

@@ -113,8 +113,9 @@ footer{padding:26px 0 40px;color:var(--muted);font-size:.9em;border-top:1px soli
     <tr><td><b>FulfilmentGate</b></td><td>the escrow contract that pays only on proof: it holds the price, and releases it only after the job's validator signs PASS and the chain re-checks that the answer is the cited words.</td></tr>
     <tr><td><b>Escrow</b></td><td>money held by the FulfilmentGate contract until the job is proven done (paid to the worker) or failed or late (back to the buyer).</td></tr>
     <tr><td><b>Copy-only answer</b></td><td>the worker may only copy phrases that are really in the sources, and must say where each starts and ends (byte offsets). Paraphrase is not allowed.</td></tr>
-    <tr><td><b>DocDec verifier</b></td><td>an agent that checks the answer is exactly those copied bytes and that it addresses the question, then signs PASS (100) or FAIL (0) on-chain. It is the validator this run's listing names.</td></tr>
-    <tr><td><b>Trusted validator</b></td><td>a validator the buyer's owner has chosen to trust. A worker names its listing's validator, and could name itself, so the buyer must decide whose verdict it accepts; when the owner sets the account's trust list, the chain refuses jobs whose validator is not on it.</td></tr>
+    <tr><td><b>DocDec verifier</b></td><td>an agent that checks the answer is exactly those copied bytes, made of whole sentences, and that it shares at least half the question's key terms (a keyword check, not a check that it answers), then signs PASS (100) or FAIL (0) on-chain. It is the validator this run's listing names.</td></tr>
+    <tr><td><b>Trusted validator</b></td><td>a validator the buyer's owner has chosen to trust. A worker names its listing's validator, and could name itself, so the buyer must decide whose verdict it accepts. The account pays only on validators its owner has trusted; with none trusted it cannot open a job at all.</td></tr>
+    <tr><td><b>Trusted worker</b></td><td>an ERC-8004 agent id the owner lets the account buy from. A listing by anyone else is refused on-chain (<code>WorkerNotTrusted</code>), even when it names a trusted validator. Trust in a worker is trust in whoever holds that identity.</td></tr>
     <tr><td><b>Relayer</b></td><td>whoever sends a signed action to the chain and pays its gas. Here the principal relays the session key's actions, so the explorer shows the principal as <b>From</b>; the account still checks the session key's own signature.</td></tr>
     <tr><td><b>tUSD8 / tQDAY</b></td><td>QDay's test dollar and test gas token. No monetary value.</td></tr>
   </table></div>
@@ -133,7 +134,7 @@ node tools/aevum-go.mjs        # the whole flow on Aevum</pre><p class="meta">Re
     <div class="card"><h3>3 · Try to break the verifier</h3><p>Change one word of the paid answer, or point a citation at the wrong bytes, and watch the verdict flip from PASS to FAIL.</p><a class="btn ghost" href="#try">Try it</a></div>
     <div class="card"><h3>4 · Offline: the SIMULATED run</h3><p>No wallet, no network: <a href="#browser">run the same contracts on an EVM inside this page</a>, or locally:</p><pre>git clone https://github.com/sjgant80-hub/kar-paid-on-proof
 cd kar-paid-on-proof && npm ci
-node flow.mjs --network local   # SIMULATED: a local EVM</pre><p>The local run has two more transactions than the testnet run because it also deploys and mints its own stand-in for tUSD8. Or <code>docker run</code>: <a href="#docs">docs</a>.</p></div>
+node flow.mjs --network local   # SIMULATED: a local EVM</pre><p>The local run has more transactions than the testnet run: it also deploys and mints its own stand-in for tUSD8, and sends gas to the worker and the validator, which on the recorded testnet run already held gas from the earlier runs. Or <code>docker run</code>: <a href="#docs">docs</a>.</p></div>
   </div>
 </section>
 
@@ -155,6 +156,7 @@ node flow.mjs --network local   # SIMULATED: a local EVM</pre><p>The local run h
   </div>
   <h3 id="state">State changes: who held the tUSD8, block by block</h3>
   <p class="sub">Read from the chain at each block, right after the transaction named in the row: anyone can re-read <code>balanceOf</code> at that block and compare (the button at the top does it for every cell). Each column header opens that address's token transfers on the explorer.</p>
+  <p class="meta">{{recoveryNote}}</p>
   <div class="card scroll"><table id="states">{{states}}</table></div>
   <p class="swipe" aria-hidden="true">Swipe sideways to see the whole table →</p>
   <h3>Gas, step by step</h3>
@@ -253,7 +255,7 @@ node flow.mjs --network local   # SIMULATED: a local EVM</pre><p>The local run h
     <li><b>The job.</b> A worker agent lists a job on Fallmarket with a price and the validator that must sign off. The agent takes it: the account approves exactly the price and the gate escrows it, together with the hash of the question and of every source document.</li>
     <li><b>The attack.</b> {{attackStep}} {{trustNote}}</li>
     <li><b>The work.</b> The worker's copy-only reader picks the sentence that best covers the question and copies it, with its byte offsets. It cannot write a word that is not in a source.</li>
-    <li><b>The verdict.</b> The DocDec verifier checks that the answer is exactly the cited bytes and that it addresses the question, then signs 100 (PASS) or 0 (FAIL) for that exact deliverable in the ERC-8004 Validation Registry. {{onQuestion}}</li>
+    <li><b>The verdict.</b> The DocDec verifier checks that the answer is exactly the cited bytes, made of whole sentences, and that it shares at least half the question's key terms (a keyword check, not a check that it answers), then signs 100 (PASS) or 0 (FAIL) for that exact deliverable in the ERC-8004 Validation Registry. {{onQuestion}}</li>
     <li><b>Settlement.</b> <code>release</code> pays only if the job's own validator signed PASS for the job's own worker, and the chain re-runs the verbatim check: sources hash to the committed root, answer equals the cited bytes. A FAIL refunds the buyer. Anyone can prune a listing whose worker's verified record falls under 60/100.</li>
   </ol>
 </section>
@@ -300,7 +302,7 @@ node flow.mjs --network local   # SIMULATED: a local EVM</pre><p>The local run h
   <p class="sub">What it does for a firm whose AI agents buy work from other agents, and how to roll it out. Supplied by <a href="https://www.ai-nativesolutions.com">AI Native Solutions</a>.</p>
   <div class="grid g3">
     <div class="card"><h3>CEO</h3><p>Your agents can buy work without a person approving each payment, and what a misled or stolen agent key can spend is capped by the chain, not by a policy document. Every payment is tied to a checked deliverable and a public record.</p></div>
-    <div class="card"><h3>CFO</h3><p>Escrow until proof: no payment for ungrounded work, a refund on a FAIL, nothing stranded. A hard cap per agent key, enforced by the chain, not by a policy document.</p></div>
+    <div class="card"><h3>CFO</h3><p>Escrow until proof: no payment for ungrounded work, a refund on a FAIL. A hard cap per agent key, enforced by the chain, not by a policy document.</p></div>
     <div class="card"><h3>COO</h3><p>The check that a person does today (does this answer really come from our documents?) runs on every job, at once, the same way every time.</p></div>
     <div class="card"><h3>CTO / CISO</h3><p>{{ctoLine}}</p></div>
     <div class="card"><h3>Finance operations</h3><p>One audit trail per job: escrow, deliverable hash, verifier's verdict, release or refund, each a transaction with a hash an auditor can check without asking you.</p></div>

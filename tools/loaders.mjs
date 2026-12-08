@@ -10,7 +10,7 @@ const readJSON = (p) => JSON.parse(readFileSync(p, 'utf8'));
 // name of the file it is kept in
 export function loadHistory(dir = 'runs') {
   if (!existsSync(dir)) return [];
-  return readdirSync(dir).filter((f) => /^aevum-\d{4}-\d{2}-\d{2}\.json$/.test(f)).sort().map((f) => ({ ...readJSON(`${dir}/${f}`), file: f }));
+  return readdirSync(dir).filter((f) => /^aevum-\d{4}-\d{2}-\d{2}(?:T[\dTZ-]+)?\.json$/.test(f)).sort().map((f) => ({ ...readJSON(`${dir}/${f}`), file: f }));
 }
 export const FACT_CONTRACTS = ['AgentAccount', 'FulfilmentGate', 'Fallmarket', 'ValidationRegistry', 'AgentIdentityRegistry'];
 // what the contracts in this repository can do, read from their compiled ABIs, with each custom error's selector
@@ -22,6 +22,10 @@ export function loadFacts() {
   const seen = existsSync('receipts/aevum-explorer.json') ? readJSON('receipts/aevum-explorer.json') : null;
   const run = existsSync('runs/aevum.json') ? readJSON('runs/aevum.json') : null;
   if (seen && run && seen.started === run.started) { facts.explorer = seen.decodes || {}; facts.explorerAt = seen.at; }
+  // the owner's recovery of earlier runs' escrow made just before the run shown (tools/recover-escrow.mjs receipts)
+  const recs = existsSync('receipts') ? readdirSync('receipts').filter((f) => /^aevum-recover-.+\.json$/.test(f)).sort().map((f) => readJSON(`receipts/${f}`)) : [];
+  const before = run ? recs.filter((r) => r && r.ok && r.at <= run.started && String(r.principal).toLowerCase() === String((run.roles || {}).principal).toLowerCase()).pop() : null;
+  if (before) facts.recovery = (before.results || []).filter((x) => x && x.ok && x.action === 'recovered');
   return facts;
 }
 

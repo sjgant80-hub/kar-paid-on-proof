@@ -49,7 +49,7 @@ test('the README says what the record says: no pre-run text, verification per co
 
 test('the worker line says how much this run paid when the wallet held tUSD8 before it', async () => {
   const { workerHeld } = await import('../tools/fill-submission.mjs');
-  assert.equal(workerHeld([{ balances: { worker: '1.00' } }], { final: { balances: { worker: '2.00' } } }), ': it held 1.00 before this run (from the earlier run below) and this run paid it 1.00');
+  assert.equal(workerHeld([{ balances: { worker: '1.00' } }], { final: { balances: { worker: '2.00' } } }), ': it held 1.00 before this run (from the earlier runs below) and this run paid it 1.00');
   assert.equal(workerHeld([{ balances: { worker: '0.00' } }], { final: { balances: { worker: '1.00' } } }), '');
   assert.equal(workerHeld([], { final: { balances: { worker: '1.00' } } }), '');
 });

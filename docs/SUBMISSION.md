@@ -4,7 +4,7 @@ Generated from `runs/aevum.json` by `node tools/fill-submission.mjs`; do not edi
 
 **Project name:** Kar Paid-on-Proof
 
-**One-liner:** Settlement that waits for proof: an AI agent hires another agent, and its tUSD8 sits in escrow on QDay Aevum testnet until a checker confirms the answer came from the agreed documents. A payment an attacker plants can go only to the escrow gate, only within the agent's cap, and only to a job whose validator and worker the owner trusts.
+**One-liner:** Settlement that waits for proof: an AI agent hires another agent, and its tUSD8 sits in escrow on QDay Aevum testnet until a checker confirms the answer came from the agreed documents. A payment an attacker plants can go only to the escrow gate and only within the agent's cap, and the only job it can open is one whose validator and worker the owner trusts.
 
 **Repo (public, MIT):** https://github.com/sjgant80-hub/kar-paid-on-proof  
 **Live page:** https://sjgant80-hub.github.io/kar-paid-on-proof/  
@@ -26,7 +26,7 @@ An AI agent that can spend money can be talked into paying for work nobody check
 1. A buyer agent with an ERC-8004 identity acts through a session key on its smart account: a spend cap, an expiry and a recipient allowlist, plus the owner's lists of trusted validators and trusted workers.
 2. It takes one job from Fallmarket, the on-chain job board, where a worker agent listed it. The job's source documents are committed as hashes when the job opens.
 3. The worker answers by copying passages from those sources, each with its byte offsets.
-4. The DocDec verifier checks every word sits at its cited offsets and that the answer addresses the question, then signs PASS or FAIL in the ERC-8004 Validation Registry, naming the exact deliverable it judged.
+4. The DocDec verifier checks every word sits at its cited offsets, made of whole sentences, and that it shares at least half the question's key terms (a keyword check, not a check that it answers), then signs PASS or FAIL in the ERC-8004 Validation Registry, naming the exact deliverable it judged.
 5. FulfilmentGate, the escrow contract, releases tUSD8 only on a PASS from the job's validator and an on-chain re-check that the answer is the cited bytes. A FAIL, or the deadline, refunds the buyer.
 6. A prompt injection hidden in the listing is refused on-chain: `RecipientNotAllowed`, `OverCap`, `ValidatorNotTrusted`, `WorkerNotTrusted`.
 
@@ -96,7 +96,7 @@ Open any hash on the explorer: it shows the transaction, and for each red one it
 | refunded on FAIL: the escrow is back with the agent (S9; read right after "refund: the verifier said FAIL, so the escrow returns to the agent account", [0x6738e8c6…6711b8](https://explorer-test.qday.info/tx/0x6738e8c6cd81ae5242f7051a1173f1ca267252b9d7c09f902bfc601d276711b8)) | 5207940 | 1.00 | 1.00 | 0.00 | 3.00 | 0.00 | 0.00 |
 | the revoked key refused: final state (S11; read right after "the revoked key tries one more payment", [0xb53ae3c2…b185e2](https://explorer-test.qday.info/tx/0xb53ae3c27acc3ff26e6049a6a82d7b3933991a3011b9d17152b639db10b185e2)) | 5207953 | 1.00 | 1.00 | 0.00 | 3.00 | 0.00 | 0.00 |
 
-The attacker [`0xBAD000000000000000000000000000000000BaD0`](https://explorer-test.qday.info/address/0xBAD000000000000000000000000000000000BaD0) holds 0.00 tUSD8 in every row and at the end. The worker [`0x2fbc7ec02460F0dE90f4Bd6c9086e337fdD8248f`](https://explorer-test.qday.info/address/0x2fbc7ec02460F0dE90f4Bd6c9086e337fdD8248f) ends with 3.00: it held 2.00 before this run (from the earlier run below) and this run paid it 1.00.
+The attacker [`0xBAD000000000000000000000000000000000BaD0`](https://explorer-test.qday.info/address/0xBAD000000000000000000000000000000000BaD0) holds 0.00 tUSD8 in every row and at the end. The worker [`0x2fbc7ec02460F0dE90f4Bd6c9086e337fdD8248f`](https://explorer-test.qday.info/address/0x2fbc7ec02460F0dE90f4Bd6c9086e337fdD8248f) ends with 3.00: it held 2.00 before this run (from the earlier runs below) and this run paid it 1.00.
 
 ## Safety and controls
 
@@ -109,7 +109,7 @@ The attacker [`0xBAD000000000000000000000000000000000BaD0`](https://explorer-tes
 - **Instant revocation:** the owner revokes the key ([0xa0b6ea23…725f1d](https://explorer-test.qday.info/tx/0xa0b6ea233bc6cc54c9898a54ca9bb67fe8d94e46c00d937eb60beabfca725f1d)); its next payment reverts 4 blocks later: [0xb53ae3c2…b185e2](https://explorer-test.qday.info/tx/0xb53ae3c27acc3ff26e6049a6a82d7b3933991a3011b9d17152b639db10b185e2) `SessionNotActive`.
 - **Expiry:** enforced and tested at the exact second (`test/account.test.mjs`, "expiry: an action at the expiry second is allowed, one after is SessionExpired"); not exercised on the testnet, where the key was revoked before it expired.
 - **Audit trail:** 36 public transactions for the whole run, each with its hash in `runs/aevum.json`, 36/36 re-read from the chain.
-- **Mutation gate:** CI run 48095044441 (commit 8d19253): FulfilmentGate 42/42 + 57/57 · AgentAccount 19/19 + 36/36 · AgentIdentityRegistry 23/23 + 33/33 · ValidationRegistry 16/16 + 17/17 · Fallmarket 13/13 + 19/19 · verify 65/65 · reader 7/7 · policy 14/14 · cost 6/6 · decode 21/21 · client 12/12 · recover-escrow 13/13 (contracts: witness + Solidity operators). 413 mutants, all killed, none baselined; every fuzzed kernel (5) never throws. CLEAN. Run: https://github.com/sjgant80-hub/kar-paid-on-proof/actions/runs/48095044441. The recorded run is from commit 428e8f9; this summary was made without comparing the two, so it does not say whether they deployed the same contracts. It measures how strong the tests are, not whether the design is sound.
+- **Mutation gate:** CI run 48095044441 (commit 8d19253): FulfilmentGate 42/42 + 57/57 · AgentAccount 19/19 + 36/36 · AgentIdentityRegistry 23/23 + 33/33 · ValidationRegistry 16/16 + 17/17 · Fallmarket 13/13 + 19/19 · verify 65/65 · reader 7/7 · policy 14/14 · cost 6/6 · decode 21/21 · client 12/12 · recover-escrow 13/13 (contracts: witness + Solidity operators). 413 mutants, all killed, none baselined; every fuzzed kernel (5) never throws. CLEAN. Run: https://github.com/sjgant80-hub/kar-paid-on-proof/actions/runs/48095044441. The contracts it tested are the ones the recorded run deployed: contracts/ is unchanged from commit 428e8f9 (the run) to 8d19253 (this CI run). It measures how strong the tests are, not whether the design is sound.
 
 ## Known constraints
 
@@ -121,11 +121,13 @@ The attacker [`0xBAD000000000000000000000000000000000BaD0`](https://explorer-tes
 - The gate's request hash is predictable: a stranger with an agent can claim it first. They cannot be paid, but they can block that exact deliverable until the deadline refunds the buyer.
 - After the deadline anyone may refund a job, even one that holds a PASS, and release has no deadline check: whichever lands first wins.
 - A refunded escrow does not restore the cap: the key ends with 2.00 of 2.00 spent.
+- A key can also send what is left of its cap straight to the escrow gate outside any job: nobody is paid, but those tokens are stuck there for good, so keep caps small. Trust in a worker is trust in its ERC-8004 identity: whoever holds it, or an operator it approves, can list and be paid under it.
 - Testnet only. tUSD8 and tQDAY have no monetary value.
 
-## Earlier run (superseded)
+## Earlier runs (superseded)
 
 - 8 Dec 2026, commit `0db0987`: 30 transactions, 4 refused, on its own contracts (FulfilmentGate [`0x54800c31a6ab061fd05333888bb67b82517ce15a`](https://explorer-test.qday.info/address/0x54800c31a6ab061fd05333888bb67b82517ce15a)). Kept as history in [`runs/aevum-2026-12-08.json`](https://github.com/sjgant80-hub/kar-paid-on-proof/blob/main/runs/aevum-2026-12-08.json) (re-check it: `node tools/verify-run.mjs runs/aevum-2026-12-08.json`). The run above replaced it after the contracts changed, and adds refusals the earlier run did not have: ValidatorNotTrusted (a self-validated listing), WorkerNotTrusted (an attacker listing naming the trusted verifier).
+- 8 Dec 2026, commit `bf64ed4`: 33 transactions, 5 refused, on its own contracts (FulfilmentGate [`0xd82f95ae99075761dacea3068abe04d1c434d443`](https://explorer-test.qday.info/address/0xd82f95ae99075761dacea3068abe04d1c434d443)). Kept as history in [`runs/aevum-2026-12-08T13-51-44-459Z.json`](https://github.com/sjgant80-hub/kar-paid-on-proof/blob/main/runs/aevum-2026-12-08T13-51-44-459Z.json) (re-check it: `node tools/verify-run.mjs runs/aevum-2026-12-08T13-51-44-459Z.json`). The run above replaced it after the contracts changed, and adds a refusal the earlier run did not have: WorkerNotTrusted (an attacker listing naming the trusted verifier).
 
 ## Reproduce
 

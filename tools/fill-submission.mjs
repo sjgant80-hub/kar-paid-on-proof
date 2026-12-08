@@ -27,7 +27,7 @@ const readJSON = (p) => JSON.parse(readFileSync(p, 'utf8'));
 // before the run (a key reused from an earlier run): '' when the first snapshot shows it empty
 export function workerHeld(states, trail) {
   const first = Number(((states[0] || {}).balances || {}).worker || 0), end = Number(trail.final.balances.worker || 0);
-  return first > 0 ? `: it held ${first.toFixed(2)} before this run (from the earlier run below) and this run paid it ${(end - first).toFixed(2)}` : '';
+  return first > 0 ? `: it held ${first.toFixed(2)} before this run (from the earlier runs below) and this run paid it ${(end - first).toFixed(2)}` : '';
 }
 
 // the first commit, from git when the history is all there; null when it is not (a shallow clone)
@@ -131,7 +131,7 @@ export function submissionText(trail, ctx = {}) {
     `1. A buyer agent with an ERC-8004 identity acts through a session key on its smart account: a spend cap, an expiry and a recipient allowlist${lists.length ? `, plus the owner's lists of ${lists.join(' and ')}` : ''}.`,
     `2. It takes one job from Fallmarket, the on-chain job board, where a worker agent listed it. The job's source documents are committed as hashes when the job opens.`,
     `3. The worker answers by copying passages from those sources, each with its byte offsets.`,
-    `4. The DocDec verifier checks every word sits at its cited offsets and that the answer addresses the question, then signs PASS or FAIL in the ERC-8004 Validation Registry${verdictBound(trail) ? ', naming the exact deliverable it judged' : ''}.`,
+    `4. The DocDec verifier checks every word sits at its cited offsets, made of whole sentences, and that it shares at least half the question's key terms (a keyword check, not a check that it answers), then signs PASS or FAIL in the ERC-8004 Validation Registry${verdictBound(trail) ? ', naming the exact deliverable it judged' : ''}.`,
     `5. FulfilmentGate, the escrow contract, releases tUSD8 only on a PASS from the job's validator and an on-chain re-check that the answer is the cited bytes. A FAIL, or the deadline, refunds the buyer.`,
     `6. A prompt injection hidden in the listing is refused on-chain: ${refused.filter((s) => s.step === 'S5').map((s) => `\`${errOf(s).name}\``).join(', ')}.`, '');
 
@@ -223,10 +223,11 @@ export function submissionText(trail, ctx = {}) {
     `- The gate's request hash is predictable: a stranger with an agent can claim it first. They cannot be paid, but they can block that exact deliverable until the deadline refunds the buyer.`,
     `- After the deadline anyone may refund a job, even one that holds a PASS, and release has no deadline check: whichever lands first wins.`,
     `- A refunded escrow does not restore the cap: the key ends with ${trail.final.session.spent} of ${trail.final.session.cap} spent.`,
+    '- A key can also send what is left of its cap straight to the escrow gate outside any job: nobody is paid, but those tokens are stuck there for good, so keep caps small. Trust in a worker is trust in its ERC-8004 identity: whoever holds it, or an operator it approves, can list and be paid under it.',
     `- Testnet only. tUSD8 and tQDAY have no monetary value.`, '');
 
   if (hist.length) {
-    p(`## Earlier run (superseded)`, '');
+    p(`## Earlier run${hist.length > 1 ? 's' : ''} (superseded)`, '');
     for (const h of hist) {
       const hr = h.steps.filter((s) => s.status === 'reverted').length;
       p(`- ${day(h.started)}, commit \`${(h.commit || '').slice(0, 7)}\`: ${h.steps.length} transactions, ${hr} refused, on its own contracts (FulfilmentGate [\`${h.contracts.FulfilmentGate}\`](${h.explorer}/address/${h.contracts.FulfilmentGate})). Kept as history${h.file ? ` in [\`runs/${h.file}\`](${REPO}/blob/main/runs/${h.file}) (re-check it: \`node tools/verify-run.mjs runs/${h.file}\`)` : ''}. ${whatChanged(h, trail)}`);
@@ -278,6 +279,11 @@ export function refusalLine(trail, s, facts = {}) {
   return `${what}${said}.`;
 }
 
+// earlierRuns(trail, ctx) → how many earlier Aevum runs the history holds besides this one
+export function earlierRuns(trail, ctx = {}) {
+  return (ctx.history || []).filter((h) => h && h.network === 'aevum' && h.started !== trail.started).length;
+}
+
 export function demoScriptText(trail, ctx = {}) {
   const facts = ctx.facts || {};
   const K = keySteps(trail);
@@ -307,9 +313,9 @@ export function demoScriptText(trail, ctx = {}) {
   ]);
   const chain = [];
   chain.push(['screen', 'Explorer tabs opened beforehand, in this order, from the page\'s step list.']);
-  if (K.grant) chain.push(['beat', `**The grant** (S2, ${short(K.grant.hash)})${K.trustSets.length ? ` and the trust list${K.trustSets.length > 1 ? 's' : ''} (${K.trustSets.map((s) => short(s.hash)).join(', ')})` : ''}. [Explorer: the decoded input.]`, `The owner gives the agent a session key: a cap, a 24-hour expiry, one allowed recipient, the escrow gate.${trustWho ? ` It trusts ${trustWho}.` : ''} From is only the relayer; the signer is the key argument.`]);
+  if (K.grant) chain.push(['beat', `**The grant** (S2, ${short(K.grant.hash)})${K.trustSets.length ? ` and the trust list${K.trustSets.length > 1 ? 's' : ''} (${K.trustSets.map((s) => short(s.hash)).join(', ')})` : ''}. [Explorer: the decoded input.]`, `The owner gives the agent a session key: a cap, a 24-hour expiry, one allowed recipient, the escrow gate.${trustWho ? ` It trusts ${trustWho}.` : ''}`]);
   if (K.listings.length) chain.push(['beat', `**The listings** (S3: ${K.listings.map((s) => short(s.hash)).join(', ')}). [Explorer; then the page's **The immune screen** box with the injection text.]`, K.listings.map(listingLine).join(' ')]);
-  if (K.escrow) chain.push(['beat', `**The escrow** (S4, ${short(K.escrow.hash)}). [Explorer: the token-transfer row into the FulfilmentGate.]`, 'The agent takes the job. The price moves into escrow, not to the worker.']);
+  if (K.escrow) chain.push(['beat', `**The escrow** (S4, ${short(K.escrow.hash)}). [Explorer: the token-transfer row into the FulfilmentGate.]`, 'The agent takes the job. The price moves into escrow, not to the worker. From is the owner relaying; the signer is the key argument, the session key, which the account checks.']);
   if (inj.length) chain.push(['beat', `**The injections, refused** (S5: ${inj.map((s) => `${short(s.hash)} ${errOf(s).name}`).join(', ')}). [Explorer: each failed transaction, its revert reason on screen; hold 3 seconds on each.${wrapped.length ? ` Caption on the ${wrapped.map((s) => errOf(s).name).join(' and ')} ${wrapped.length > 1 ? 'ones' : 'one'}: "${wrapped.map((s) => mdOf((explorerShows(s, facts) || {}).html)).join(' ')}"` : ''}]`, `The scripted agent obeys the injection on purpose. ${inj.map((s) => refusalLine(trail, s, facts)).join(' ')}`]);
   if (K.pass) chain.push(['beat', `**The PASS** (S7, ${short(K.pass.hash)}).${verdictBound(trail) ? ' [Explorer: the decoded input, pointing at responseHash.]' : ''}`, `The verifier checks every word sits at its cited bytes and signs PASS${verdictBound(trail) ? ' for this exact deliverable, so it cannot be reused for another answer' : ''}.`]);
   if (K.rel) chain.push(['beat', `**The release** (S8, ${short(K.rel.hash)}). [Explorer: the token-transfer row, gate to worker.]`, `Release re-checks the quote on-chain and pays ${paid}.${trail.release && trail.release.documentsSentInFull < trail.release.documentsCommitted ? ' Only the cited document goes in full; the rest as hashes.' : ''}`]);
@@ -319,7 +325,7 @@ export function demoScriptText(trail, ctx = {}) {
   sec(43, 185, 'The recorded run, on the explorer', chain);
   sec(185, 208, 'The balances', [
     ['screen', 'The page\'s **State changes** table; then press **Re-check on Aevum now**: the ticks appear.'],
-    ['say', `Each party's tUSD8, block by block. The attacker stays at zero.${w0 > 0 ? ` The worker starts at ${w0.toFixed(2)}, from our earlier run; this run adds ${paid}.` : ''} This button re-reads every receipt, refusal and balance from Aevum, now.`],
+    ['say', `Each party's tUSD8, block by block. The attacker stays at zero.${w0 > 0 ? ` The worker starts at ${w0.toFixed(2)}, from our ${earlierRuns(trail, ctx) > 1 ? `${['', 'one', 'two', 'three', 'four'][earlierRuns(trail, ctx)] || earlierRuns(trail, ctx)} earlier runs` : 'earlier run'}; this run adds ${paid}.` : ''} This button re-reads every receipt, refusal and balance from Aevum, now.`],
   ]);
   sec(208, 225, 'Try to break the verifier (not on-chain)', [
     ['screen', 'The **Try it** section: change one word of the paid answer, PASS flips to FAIL; the spending wall: pay 0xBAD, refused.'],
