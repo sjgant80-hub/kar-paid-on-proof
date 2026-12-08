@@ -31,7 +31,16 @@ says so too), so `artifacts/*.json` carries each contract's exact bytecode and c
 with `node tools/compile.mjs` and compare against `eth_getCode`.
 
 <!--AEVUM-ADDRESSES-->
-**Not deployed yet.** Every contract has been deployed in simulation by Aevum's own EVM, read-only ([`receipts/aevum-dryrun.json`](receipts/aevum-dryrun.json)). The addresses the run will create are predicted there from the deployer's nonce and checked against the chain afterwards. This block is rewritten from `runs/aevum.json` by `tools/aevum-go.mjs` when the run is made.
+**Deployed on QDay Aevum testnet, 8 Dec 2026**, from commit `0db0987` by [`0x622bfb7Ff057cE06DC50f38715d8Dd8291cdfCfa`](https://explorer-test.qday.info/address/0x622bfb7Ff057cE06DC50f38715d8Dd8291cdfCfa); 30 transactions, 30/30 re-read from the chain's receipts:
+
+| Contract | Address |
+|---|---|
+| AgentIdentityRegistry | [`0x4d7e78910f7a0f595d608eaf5bb2d0cc7a565eb4`](https://explorer-test.qday.info/address/0x4d7e78910f7a0f595d608eaf5bb2d0cc7a565eb4) |
+| ValidationRegistry | [`0x91ef6ff98cfee9569000add8f4927669a8c0e958`](https://explorer-test.qday.info/address/0x91ef6ff98cfee9569000add8f4927669a8c0e958) |
+| Fallmarket | [`0x09a6f6df0dfb97c5b54746f9d38b45115827fc06`](https://explorer-test.qday.info/address/0x09a6f6df0dfb97c5b54746f9d38b45115827fc06) |
+| FulfilmentGate | [`0x54800c31a6ab061fd05333888bb67b82517ce15a`](https://explorer-test.qday.info/address/0x54800c31a6ab061fd05333888bb67b82517ce15a) |
+| AgentAccount | [`0x58401020d340389a1a6aa6bb288f68826a4112d1`](https://explorer-test.qday.info/address/0x58401020d340389a1a6aa6bb288f68826a4112d1) |
+| tUSD8 (QDay) | [`0x456569838f1d43009A91ebA4263147Afd7233483`](https://explorer-test.qday.info/address/0x456569838f1d43009A91ebA4263147Afd7233483) |
 <!--/AEVUM-ADDRESSES-->
 
 | | |

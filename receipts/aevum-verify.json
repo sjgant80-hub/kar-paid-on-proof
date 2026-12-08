@@ -1,0 +1,55 @@
+{
+ "at": "2026-12-08T12:17:16.596Z",
+ "chainId": 44005,
+ "total": 30,
+ "matched": 30,
+ "mismatches": [],
+ "predicted": {
+  "total": 5,
+  "matched": 5,
+  "deployerNonce": 0,
+  "misses": []
+ },
+ "ok": true,
+ "explorer": {
+  "attempted": "2026-12-08T12:17:57.690Z",
+  "compilerVersion": "v0.8.24+commit.e11b9ed9",
+  "results": [
+   {
+    "contract": "AgentIdentityRegistry",
+    "address": "0x4d7e78910f7a0f595d608eaf5bb2d0cc7a565eb4",
+    "ok": true,
+    "detail": "source verified on the explorer",
+    "url": "https://explorer-test.qday.info/address/0x4d7e78910f7a0f595d608eaf5bb2d0cc7a565eb4?tab=contract"
+   },
+   {
+    "contract": "ValidationRegistry",
+    "address": "0x91ef6ff98cfee9569000add8f4927669a8c0e958",
+    "ok": true,
+    "detail": "source verified on the explorer",
+    "url": "https://explorer-test.qday.info/address/0x91ef6ff98cfee9569000add8f4927669a8c0e958?tab=contract"
+   },
+   {
+    "contract": "Fallmarket",
+    "address": "0x09a6f6df0dfb97c5b54746f9d38b45115827fc06",
+    "ok": true,
+    "detail": "source verified on the explorer",
+    "url": "https://explorer-test.qday.info/address/0x09a6f6df0dfb97c5b54746f9d38b45115827fc06?tab=contract"
+   },
+   {
+    "contract": "FulfilmentGate",
+    "address": "0x54800c31a6ab061fd05333888bb67b82517ce15a",
+    "ok": true,
+    "detail": "source verified on the explorer",
+    "url": "https://explorer-test.qday.info/address/0x54800c31a6ab061fd05333888bb67b82517ce15a?tab=contract"
+   },
+   {
+    "contract": "AgentAccount",
+    "address": "0x58401020d340389a1a6aa6bb288f68826a4112d1",
+    "ok": true,
+    "detail": "source verified on the explorer",
+    "url": "https://explorer-test.qday.info/address/0x58401020d340389a1a6aa6bb288f68826a4112d1?tab=contract"
+   }
+  ]
+ }
+}

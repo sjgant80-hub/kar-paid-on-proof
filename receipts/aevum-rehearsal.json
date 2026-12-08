@@ -1,5 +1,5 @@
 {
- "at": "2026-11-19T14:12:22.163Z",
+ "at": "2026-12-08T12:14:49.109Z",
  "rehearsal": true,
  "sent": "nothing",
  "steps": [
@@ -13,7 +13,7 @@
   },
   {
    "ok": true,
-   "what": "receipt checker on the live node: the real transaction 0x5691c1cb… (block 3582729) matches; the made-up hash is reported missing"
+   "what": "receipt checker on the live node: the real transaction 0xadb1b44e… (block 5195520) matches; the made-up hash is reported missing"
   },
   {
    "ok": true,
