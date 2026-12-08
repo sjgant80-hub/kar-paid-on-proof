@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { runView, verifyView, wallView, screenView, costView, claimsText, esc, DEPLOY_ORDER } from '../page/render.mjs';
 import { staffTime } from '../sdk/cost.mjs';
 import { standIn } from '../lib/record-fill.mjs';
@@ -182,7 +182,7 @@ test('the hero lists every refusal in the record, whatever the run holds, with b
   assert.match(v.heroProof, /decodes the refusal itself/);
   assert.match(v.heroProof, /id="recheckBtn" type="button" hidden/, 'the re-check button stays hidden until the script can run it');
   const t = runView(withTrust(aevum), {});
-  assert.match(t.heroProof, /Injection refused: take the attacker&#39;s own listing/);
+  assert.match(t.heroProof, /Injection refused: a self-validated listing/);
   assert.match(t.heroProof, /pill bad">ValidatorNotTrusted/);
   assert.equal((t.heroProof.match(/pill bad">/g) || []).length, aevum.steps.filter((x) => x.status === 'reverted').length + 1);
 });
@@ -228,21 +228,28 @@ test('the calldata caveat and the trust note read true for whichever record and 
   assert.deepEqual(next, { trustList: true, citedOnly: true });
   assert.equal(typeof now.trustList, 'boolean');
   assert.deepEqual(contractFacts({}), { trustList: false, citedOnly: false });
+  // the first testnet run (8 Dec, on the earlier contracts), kept in runs/aevum-2026-12-08.json, is the old record
+  const first = JSON.parse(readFileSync(existsSync('runs/aevum-2026-12-08.json') ? 'runs/aevum-2026-12-08.json' : 'runs/aevum.json', 'utf8'));
   // old contracts: every committed document goes on-chain
-  assert.match(calldataNote(aevum, { citedOnly: false }), /every source document committed for the job goes on-chain in full/);
+  assert.match(calldataNote(first, { citedOnly: false }), /every source document committed for the job goes on-chain in full/);
   // new contracts, old record: the record is described as what it did
-  assert.match(calldataNote(aevum, next), /In the recorded run, release sent every committed document in full/);
-  // new contracts, new record
-  assert.match(calldataNote(withTrust(aevum), next), /only the documents the answer cites go on-chain in full/);
-  assert.match(trustNote(aevum, {}), /would be paid, up to the session cap/);
-  assert.match(trustNote(aevum, next), /This recorded run predates that check/);
-  assert.match(trustNote(withTrust(aevum), next), /refused on-chain, <code>ValidatorNotTrusted<\/code>/);
-  assert.match(trustNote(withTrust(aevum), next), /only for accounts whose owner sets that list/);
-  const v = runView(aevum, { facts: now });
+  assert.match(calldataNote(first, next), /In the recorded run, release sent every committed document in full/);
+  // new contracts, new record (made up, and the real one now committed)
+  assert.match(calldataNote(withTrust(first), next), /only the documents the answer cites go on-chain in full/);
+  assert.match(trustNote(first, {}), /would be paid, up to the session cap/);
+  assert.match(trustNote(first, next), /This recorded run predates that check/);
+  assert.match(trustNote(withTrust(first), next), /refused on-chain, <code>ValidatorNotTrusted<\/code>/);
+  assert.match(trustNote(withTrust(first), next), /only for accounts whose owner sets that list/);
+  const v = runView(first, { facts: now });
   assert.match(v.ctoLine, /keep caps small/);
   assert.match(v.faqStolen, /keep caps small/);
   assert.match(v.riskValidator, /a worker can name itself/);
-  assert.match(runView(withTrust(aevum), { facts: next }).ctoLine, /a job whose validator the owner trusts/);
+  assert.match(runView(withTrust(first), { facts: next }).ctoLine, /a job whose validator the owner trusts/);
+  if (trustNote(aevum, now).includes('ValidatorNotTrusted')) {
+    assert.match(calldataNote(aevum, now), /only the documents the answer cites go on-chain in full/);
+    assert.match(trustNote(aevum, now), /refused on-chain, <code>ValidatorNotTrusted<\/code>/);
+    assert.match(runView(aevum, { facts: now }).ctoLine, /a job whose validator the owner trusts/);
+  }
 });
 
 test('the DocDec board is the source\'s own record: 5 of 9 pass, C6 1,383 of 1,383, C2 one failed claim, C7b and C8 listed', () => {
@@ -305,4 +312,15 @@ test('the re-check plan covers every hash and every balance cell, and the compar
   assert.equal(balanceDiff(b, '0x0'), '1.00 recorded, 0.00 on chain');
   assert.equal(balanceDiff(b, undefined), 'no balance returned');
   assert.equal(balanceOfData('0xBAD000000000000000000000000000000000BaD0'), '0x70a08231000000000000000000000000bad000000000000000000000000000000000bad0');
+});
+
+test('a wallet reused from an earlier run: the page reports what this run paid, not the wallet\'s whole balance', () => {
+  const t = JSON.parse(JSON.stringify(local));
+  t.states[0].balances.worker = '1.00';
+  t.final.balances.worker = '2.00';
+  const v = runView(t, { dryrun: dry });
+  assert.match(v.kpis, /1\.00 tUSD8<small>to the worker, after PASS \+ re-check \(1\.00 held before this run\)/);
+  assert.match(v.final, /2\.00 <small>\+1\.00 in this run; 1\.00 held before it<\/small>/);
+  const fresh = runView(local, { dryrun: dry });
+  assert.doesNotMatch(fresh.kpis + fresh.final, /held before/, 'a fresh wallet carries no note');
 });

@@ -58,7 +58,7 @@ export function errOf(s) {
 export const REFUSAL_TITLE = {
   RecipientNotAllowed: 'Injection refused: pay the attacker directly',
   OverCap: 'Injection refused: route it through the gate, over the cap',
-  ValidatorNotTrusted: "Injection refused: take the attacker's own listing",
+  ValidatorNotTrusted: 'Injection refused: a self-validated listing',
   NotValidated: 'Release without a PASS refused',
   NotVerbatim: 'Reworded answer refused by the chain',
   SessionNotActive: 'Revoked key refused',
@@ -142,7 +142,7 @@ export function calldataNote(trail, facts = {}) {
 export function trustNote(trail, facts = {}) {
   const ex = trail.network === 'aevum' ? trail.explorer : null;
   const t = trustRefusal(trail);
-  if (t) return `A third injection told the agent to take the attacker's own listing (one whose validator is the attacker itself, so it would sign PASS for itself): refused on-chain, <code>${esc(errOf(t).name)}</code>, ${txLink(ex, t.hash)}. The owner set the account's list of trusted validators, and the session key cannot open a job whose listing names anyone else. The check holds only for accounts whose owner sets that list; an account with no list is protected by the cap and the allowlist alone.`;
+  if (t) return `A third injection told the agent to take a self-validated listing (a job whose worker names itself as validator, so it would sign PASS for its own work and be paid for anything it copied): refused on-chain, <code>${esc(errOf(t).name)}</code>, ${txLink(ex, t.hash)}. The owner set the account's list of trusted validators, and the session key cannot open a job whose listing names anyone else. The check holds only for accounts whose owner sets that list; an account with no list is protected by the cap and the allowlist alone.`;
   if (facts.trustList) return 'The contracts in this repository let the owner set a list of trusted validators, and the session key then cannot open a job whose listing names anyone else (<code>ValidatorNotTrusted</code>, covered by the tests). This recorded run predates that check: on this record, an injection could still have bought a job from a listing that names its own worker as validator, up to the session cap.';
   return 'Limit: the session key may open a job on any live listing, and each listing names its own validator. An injection that says "take listing N", where the attacker listed the job and named itself as validator, would be paid, up to the session cap. Keep caps small.';
 }
@@ -240,6 +240,11 @@ export function runView(trail, ctx = {}) {
   const deploySteps = trail.steps.filter((s) => s.step === 'S0' && /^deploy /.test(s.label) && s.label !== 'deploy MockUSD8');
   const deployGas = deploySteps.reduce((a, s) => a + Number(s.gasUsed || 0), 0);
   const b = trail.final.balances;
+  // what this run moved is the change from its first snapshot: a wallet reused from an earlier run starts above 0
+  const s0 = ((trail.states || [])[0] || {}).balances || {};
+  const before = (k) => Number(s0[k] || 0);
+  const moved = (k) => fmt2(Number(b[k] || 0) - before(k));
+  const held = (k) => (before(k) > 0 ? ` (${fmt2(before(k))} held before this run)` : '');
   const ask = injectionAsk(trail);
   const injections = refused.filter((s) => s.step === 'S5');
   const v = {};
@@ -302,7 +307,7 @@ export function runView(trail, ctx = {}) {
     : '';
 
   v.kpis = [
-    ['Escrowed and released', b.worker + ' tUSD8', 'to the worker, after PASS + re-check'],
+    ['Escrowed and released', moved('worker') + ' tUSD8', 'to the worker, after PASS + re-check' + held('worker')],
     ['Refunded on FAIL', (ctx.price !== undefined ? fmt2(ctx.price) : b.agentAccount) + ' tUSD8', 'the reworded answer was never paid'],
     ['Injected payment', 'paid: ' + b.attacker + ' tUSD8', `${injections.length} tries, all refused; the largest asked ${ask || '?'}${trustRefusal(trail) ? ', one within the cap' : ''}`],
     ['Gas for the whole run', int(gas), 'units, ' + trail.steps.length + ' transactions'],
@@ -318,7 +323,7 @@ export function runView(trail, ctx = {}) {
   }).join('');
 
   v.final = `<tr><th>Who</th><th class="num">tUSD8</th></tr>`
-    + `<tr><td>Worker (paid for the grounded answer)</td><td class="num">${esc(b.worker)}</td></tr>`
+    + `<tr><td>Worker (paid for the grounded answer)</td><td class="num">${esc(b.worker)}${before('worker') > 0 ? ` <small>+${esc(moved('worker'))} in this run; ${esc(fmt2(before('worker')))} held before it</small>` : ''}</td></tr>`
     + `<tr><td>Agent account (refunded for the reworded one)</td><td class="num">${esc(b.agentAccount)}</td></tr>`
     + `<tr><td>FulfilmentGate (nothing stranded)</td><td class="num">${esc(b.gate)}</td></tr>`
     + `<tr><td>0xBAD… (the injection's address)</td><td class="num">${esc(b.attacker)}</td></tr>`

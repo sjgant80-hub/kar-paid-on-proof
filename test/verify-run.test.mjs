@@ -47,7 +47,10 @@ test('revert data is found wherever the node puts it', () => {
 // a stub Aevum that answers from the record: receipts, the refused transactions' replays, and the balances
 function stubChain(t, tweak = {}) {
   const byHash = new Map(t.steps.map((s) => [s.hash, s]));
-  const encode = (e) => (e.name === 'NotValidated' ? encodeErrorResult({ abi: gate, errorName: e.name, args: e.args.map(Number) })
+  // a refusal raised inside the account's call (the gate's ValidatorNotTrusted) reaches the chain wrapped in the
+  // account's CallFailed, as the record keeps it under error.via with the inner revert bytes
+  const encode = (e) => (e.via && e.via.name === 'CallFailed' ? encodeErrorResult({ abi: acct, errorName: 'CallFailed', args: e.via.args })
+    : e.name === 'NotValidated' ? encodeErrorResult({ abi: gate, errorName: e.name, args: e.args.map(Number) })
     : encodeErrorResult({ abi: acct, errorName: e.name, args: e.name === 'OverCap' ? e.args.map(BigInt) : e.args }));
   const party = { [t.roles.principal.toLowerCase()]: 'principal', [t.contracts.AgentAccount.toLowerCase()]: 'agentAccount', [t.contracts.FulfilmentGate.toLowerCase()]: 'gate', [t.roles.worker.toLowerCase()]: 'worker', [t.roles.attacker.toLowerCase()]: 'attacker' };
   return async (method, params) => {

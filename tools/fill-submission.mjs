@@ -18,6 +18,13 @@ export const LIVE = 'https://sjgant80-hub.github.io/kar-paid-on-proof/';
 export const VIDEO_PLACEHOLDER = '<paste the URL here before submitting>';
 
 const readJSON = (p) => JSON.parse(readFileSync(p, 'utf8'));
+// workerHeld(states, trail) → how much of the worker's final balance this run paid, when its wallet already held some
+// before the run (a key reused from an earlier run): '' when the first snapshot shows it empty
+export function workerHeld(states, trail) {
+  const first = Number(((states[0] || {}).balances || {}).worker || 0), end = Number(trail.final.balances.worker || 0);
+  return first > 0 ? `: it held ${first.toFixed(2)} before this run (from the earlier run below) and this run paid it ${(end - first).toFixed(2)}` : '';
+}
+
 // the same two loaders as tools/build-page.mjs (not imported from it: the page build imports this file)
 const loadHistory = (dir = 'runs') => (existsSync(dir) ? readdirSync(dir).filter((f) => /^aevum-\d{4}-\d{2}-\d{2}\.json$/.test(f)).sort().map((f) => readJSON(`${dir}/${f}`)) : []);
 const loadFacts = () => {
@@ -144,7 +151,7 @@ export function submissionText(trail, ctx = {}) {
       `| Right after | Block | ${ps.map((x) => (x.address ? `[${x.head}](${ex}/address/${x.address}?tab=token_transfer)` : x.head)).join(' | ')} |`,
       `|---|---|${ps.map(() => '---:').join('|')}|`,
       ...states.map((st) => `| ${st.after} (${st.step}, ${txs(st)}) | ${st.block} | ${ps.map((x) => st.balances[x.key]).join(' | ')} |`), '',
-      attackerAll ? `The attacker ${ad(trail.roles.attacker)} holds 0.00 tUSD8 in every row and at the end. The worker ${ad(trail.roles.worker)} ends with ${trail.final.balances.worker}.` : `Final balances: worker ${trail.final.balances.worker}, attacker ${trail.final.balances.attacker}.`, '');
+      attackerAll ? `The attacker ${ad(trail.roles.attacker)} holds 0.00 tUSD8 in every row and at the end. The worker ${ad(trail.roles.worker)} ends with ${trail.final.balances.worker}${workerHeld(states, trail)}.` : `Final balances: worker ${trail.final.balances.worker}, attacker ${trail.final.balances.attacker}.`, '');
   }
 
   p(`## Safety and controls`, '');

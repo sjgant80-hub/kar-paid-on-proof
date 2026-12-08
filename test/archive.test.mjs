@@ -66,10 +66,14 @@ test('no earlier run, nothing to archive; a run with no start time is refused', 
   }
 });
 
-test('the committed testnet record would be archived as runs/aevum-2026-12-08.json', () => {
+test('the first testnet record is kept as runs/aevum-2026-12-08.json; a later record of the same day would be kept under its full start time', () => {
   const index = JSON.parse(readFileSync('runs/index.json', 'utf8'));
   if (!index.aevum) return;
+  const first = JSON.parse(readFileSync('runs/aevum-2026-12-08.json', 'utf8'));
+  assert.equal(first.steps.length, 30, 'the first run, on the earlier contracts, is kept as it was recorded');
   const p = archivePlan('.');
   if (p.archived) return assert.ok(existsSync(p.files[0].to));
-  assert.equal(p.files[0].to.replace(/\\/g, '/'), 'runs/aevum-2026-12-08.json');
+  const started = JSON.parse(readFileSync('runs/aevum.json', 'utf8')).started;
+  const want = existsSync(`runs/aevum-${started.slice(0, 10)}.json`) ? `runs/aevum-${started.replace(/[:.]/g, '-')}.json` : `runs/aevum-${started.slice(0, 10)}.json`;
+  assert.equal(p.files[0].to.replace(/\\/g, '/'), want);
 });

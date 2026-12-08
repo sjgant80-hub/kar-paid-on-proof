@@ -46,3 +46,10 @@ test('the README says what the record says: no pre-run text, verification per co
   for (const stale of [/until then the run shown/i, /not working yet/i, /once the testnet run/i, /compare against `eth_getCode`/]) assert.doesNotMatch(readme, stale);
   for (const need of ['Node 22 or newer and npm', 'https://faucet.qday.info/en', 'KAR_KEYS_FILE', 'WITNESS_DIR', 'git clone --depth 1 --branch v0.7 https://github.com/sjgant80-hub/witness.git .witness', '-v "$PWD/runs:/app/runs"', 'node tools/verify-run.mjs', '# Kar Paid-on-Proof']) assert.ok(readme.includes(need), need);
 });
+
+test('the worker line says how much this run paid when the wallet held tUSD8 before it', async () => {
+  const { workerHeld } = await import('../tools/fill-submission.mjs');
+  assert.equal(workerHeld([{ balances: { worker: '1.00' } }], { final: { balances: { worker: '2.00' } } }), ': it held 1.00 before this run (from the earlier run below) and this run paid it 1.00');
+  assert.equal(workerHeld([{ balances: { worker: '0.00' } }], { final: { balances: { worker: '1.00' } } }), '');
+  assert.equal(workerHeld([], { final: { balances: { worker: '1.00' } } }), '');
+});

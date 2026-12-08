@@ -55,15 +55,15 @@ byte-for-byte comparison of `eth_getCode` against the artifact must mask those s
 already does this for you.
 
 <!--AEVUM-ADDRESSES-->
-**Deployed on QDay Aevum testnet, 8 Dec 2026**, from commit `0db0987` by [`0x622bfb7Ff057cE06DC50f38715d8Dd8291cdfCfa`](https://explorer-test.qday.info/address/0x622bfb7Ff057cE06DC50f38715d8Dd8291cdfCfa); 30 transactions, 30/30 re-read from the chain's receipts:
+**Deployed on QDay Aevum testnet, 8 Dec 2026**, from commit `bf64ed4` by [`0x622bfb7Ff057cE06DC50f38715d8Dd8291cdfCfa`](https://explorer-test.qday.info/address/0x622bfb7Ff057cE06DC50f38715d8Dd8291cdfCfa); 33 transactions, 33/33 re-read from the chain's receipts:
 
 | Contract | Address | Source on the explorer |
 |---|---|---|
-| AgentIdentityRegistry | [`0x4d7e78910f7a0f595d608eaf5bb2d0cc7a565eb4`](https://explorer-test.qday.info/address/0x4d7e78910f7a0f595d608eaf5bb2d0cc7a565eb4) | [verified](https://explorer-test.qday.info/address/0x4d7e78910f7a0f595d608eaf5bb2d0cc7a565eb4?tab=contract) |
-| ValidationRegistry | [`0x91ef6ff98cfee9569000add8f4927669a8c0e958`](https://explorer-test.qday.info/address/0x91ef6ff98cfee9569000add8f4927669a8c0e958) | [verified](https://explorer-test.qday.info/address/0x91ef6ff98cfee9569000add8f4927669a8c0e958?tab=contract) |
-| Fallmarket | [`0x09a6f6df0dfb97c5b54746f9d38b45115827fc06`](https://explorer-test.qday.info/address/0x09a6f6df0dfb97c5b54746f9d38b45115827fc06) | [verified](https://explorer-test.qday.info/address/0x09a6f6df0dfb97c5b54746f9d38b45115827fc06?tab=contract) |
-| FulfilmentGate | [`0x54800c31a6ab061fd05333888bb67b82517ce15a`](https://explorer-test.qday.info/address/0x54800c31a6ab061fd05333888bb67b82517ce15a) | [verified](https://explorer-test.qday.info/address/0x54800c31a6ab061fd05333888bb67b82517ce15a?tab=contract) |
-| AgentAccount | [`0x58401020d340389a1a6aa6bb288f68826a4112d1`](https://explorer-test.qday.info/address/0x58401020d340389a1a6aa6bb288f68826a4112d1) | [verified](https://explorer-test.qday.info/address/0x58401020d340389a1a6aa6bb288f68826a4112d1?tab=contract) |
+| AgentIdentityRegistry | [`0xd2ce602b77180e872a25613d6d4cd32a3d2bf5ea`](https://explorer-test.qday.info/address/0xd2ce602b77180e872a25613d6d4cd32a3d2bf5ea) | [verified](https://explorer-test.qday.info/address/0xd2ce602b77180e872a25613d6d4cd32a3d2bf5ea?tab=contract) |
+| ValidationRegistry | [`0x2550af8b043d4d0204ce47aebf215e40bea7cba0`](https://explorer-test.qday.info/address/0x2550af8b043d4d0204ce47aebf215e40bea7cba0) | [verified](https://explorer-test.qday.info/address/0x2550af8b043d4d0204ce47aebf215e40bea7cba0?tab=contract) |
+| Fallmarket | [`0x13053c3d4d10fb23e8b603af478c084fbcc93ff0`](https://explorer-test.qday.info/address/0x13053c3d4d10fb23e8b603af478c084fbcc93ff0) | [verified](https://explorer-test.qday.info/address/0x13053c3d4d10fb23e8b603af478c084fbcc93ff0?tab=contract) |
+| FulfilmentGate | [`0xd82f95ae99075761dacea3068abe04d1c434d443`](https://explorer-test.qday.info/address/0xd82f95ae99075761dacea3068abe04d1c434d443) | [verified](https://explorer-test.qday.info/address/0xd82f95ae99075761dacea3068abe04d1c434d443?tab=contract) |
+| AgentAccount | [`0xa8424dcf9c31a627284f1332be94d645e69b397e`](https://explorer-test.qday.info/address/0xa8424dcf9c31a627284f1332be94d645e69b397e) | [verified](https://explorer-test.qday.info/address/0xa8424dcf9c31a627284f1332be94d645e69b397e?tab=contract) |
 | tUSD8 (QDay) | [`0x456569838f1d43009A91ebA4263147Afd7233483`](https://explorer-test.qday.info/address/0x456569838f1d43009A91ebA4263147Afd7233483) | QDay's token |
 <!--/AEVUM-ADDRESSES-->
 | | |
