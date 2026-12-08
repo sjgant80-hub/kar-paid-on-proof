@@ -1,0 +1,29 @@
+{
+ "simulated": true,
+ "what": "FulfilmentGate.release on one PASSed job of the demo fixture, local Shanghai EVM, same bytecode as artifacts/: every document sent in full vs only the cited ones",
+ "documents": 3,
+ "documentBytes": [
+  1389,
+  1613,
+  3650
+ ],
+ "cited": [
+  1
+ ],
+ "everyDocumentInFull": {
+  "calldataBytes": 7524,
+  "gasUsed": 221760,
+  "status": "success"
+ },
+ "onlyCitedInFull": {
+  "calldataBytes": 2436,
+  "gasUsed": 138347,
+  "status": "success"
+ },
+ "saved": {
+  "calldataBytes": 5088,
+  "gas": 83413,
+  "calldataPercent": 67.6,
+  "gasPercent": 37.6
+ }
+}

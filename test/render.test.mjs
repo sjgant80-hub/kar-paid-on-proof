@@ -16,15 +16,15 @@ const dry = {
 test('the local run renders as local: pending Aevum panel, no explorer links, every hash shown', () => {
   const v = runView(local, { dryrun: dry });
   assert.match(v.badges, /SIMULATED local run · the testnet run is pending/);
-  assert.match(v.badges, /32 transactions/);
-  assert.match(v.badges, /4 refused on-chain/);
-  assert.match(v.badges, /23\/23 checks/);
+  assert.match(v.badges, /35 transactions/);
+  assert.match(v.badges, /5 refused on-chain/);
+  assert.match(v.badges, /32\/32 checks/);
   assert.match(v.aevum, /pill warn">pending/);
   assert.match(v.aevum, /block 3580561/);
   assert.match(v.aevum, /6,492,844/);
   assert.doesNotMatch(v.timeline + v.contracts, /explorer-test\.qday\.info\/tx/);
   for (const s of local.steps) assert.ok(v.timeline.includes(s.hash.slice(0, 10)), s.label);
-  assert.equal((v.timeline.match(/pill bad">refused/g) || []).length, 4);
+  assert.equal((v.timeline.match(/pill bad">refused/g) || []).length, 5);
 });
 
 test('the contracts table carries size, simulated gas, local address and the labelled Aevum prediction', () => {
@@ -49,8 +49,9 @@ test('an Aevum run renders as recorded, with an explorer link for every hash and
   const a = standIn(local);
   const v = runView(a, { dryrun: dry, verify: { matched: 32, total: 32, mismatches: [], predicted: { matched: 5, total: 5, misses: [] } } });
   assert.match(v.aevum, /pill ok">recorded/);
-  assert.match(v.aevum, /32\/32 hashes checked against Aevum&#39;s own receipts/);
-  assert.match(v.aevum, /5\/5 matched/);
+  assert.match(v.aevum, /32 of 32 hashes checked against Aevum&#39;s own receipts/);
+  assert.doesNotMatch(v.aevum, /predicted/, 'the prediction line is gone: nobody outside can check it');
+  assert.match(v.aevum, /<b>From<\/b> is only who paid the gas/);
   for (const s of a.steps) assert.ok(v.timeline.includes(`https://explorer-test.qday.info/tx/${s.hash}`), s.label);
   assert.doesNotMatch(v.contracts, /predicted/);
   assert.match(v.contracts, /tUSD8 \(QDay's test dollar\)/);
@@ -116,7 +117,7 @@ test('state changes: one row per snapshot, with block and every party; old runs 
   const v = runView({ ...local, states }, { dryrun: dry });
   assert.equal((v.states.match(/<tr>/g) || []).length, 3);
   assert.match(v.states, /escrowed/);
-  assert.match(v.states, /<td class="num">1\.00<\/td><td class="num">1\.00<\/td>/);
+  assert.match(v.states, /<td class="num" data-bal="1:agentAccount">1\.00<\/td><td class="num" data-bal="1:gate">1\.00<\/td>/);
   assert.match(runView({ ...standIn(local), states }, {}).states, /explorer-test\.qday\.info\/block\/17/);
   assert.match(runView({ ...local, states: undefined }, {}).states, /predates the balance snapshots/);
 });
@@ -139,12 +140,17 @@ test('the comparison carries per-unit numbers from the run and the calculator de
   const v = runView(local, { dryrun: dry, cost: { minutes: '4', rate: '12.71' } });
   assert.match(v.compare, /4 minutes a deliverable = £0\.85 at £12\.71 an hour/);
   assert.match(v.compare, /gas for one paid job end to end/);
-  assert.match(v.compare, /0\.00 paid of 10,000 asked; 2 reverted transactions/);
-  assert.match(v.compare, /32 public transactions/);
+  assert.match(v.compare, /0\.00 paid across 3 attempts \(the largest asked 10,000\.00, one within the cap through a self-validated listing\); 3 reverted transactions/);
+  assert.match(v.kpis, /3 tries, all refused; the largest asked 10,000\.00, one within the cap/);
+  const old = standIn(local);
+  old.steps = old.steps.filter((s) => !/ValidatorNotTrusted/.test(JSON.stringify(s.error || '')));
+  assert.doesNotMatch(runView(old, { dryrun: dry }).compare, /within the cap/, 'a record without the trust refusal claims no within-cap refusal');
+  assert.match(v.compare, /35 public transactions/);
 });
 
 test('the explorer note says what the verifier attempt did, and only after an Aevum run', () => {
-  assert.match(runView(local, {}).explorerNote, /starter kit reports/);
+  assert.match(runView(local, {}).explorerNote, /The testnet run tries the explorer's contract verifier/);
+  assert.doesNotMatch(runView(local, {}).explorerNote, /eth_getCode/, 'no recompile-and-compare claim that fails on immutables');
   const a = standIn(local);
   const ok = runView(a, { verify: { matched: 32, total: 32, mismatches: [], explorer: { results: [{ contract: 'FulfilmentGate', ok: true, url: 'https://explorer-test.qday.info/address/0x1?tab=contract' }, { contract: 'Fallmarket', ok: false, detail: 'HTTP 500' }] } } });
   assert.match(ok.explorerNote, /Source verified on explorer-test\.qday\.info for <a/);
@@ -155,4 +161,148 @@ test('the explorer note says what the verifier attempt did, and only after an Ae
 
 test('esc escapes every HTML-significant character', () => {
   assert.equal(esc(`<a href="x">'&'</a>`), '&lt;a href=&quot;x&quot;&gt;&#39;&amp;&#39;&lt;/a&gt;');
+});
+
+// ── what the judges asked for ────────────────────────────────────────────────
+import { docdecBoard, contractFacts, calldataNote, trustNote, recheckPlan, receiptDiffs, balanceDiff, balanceOfData, refusalReason, rolesView, tokenAmount, units2, human6 } from '../page/render.mjs';
+const aevum = JSON.parse(readFileSync('runs/aevum.json', 'utf8'));
+const art = (n) => JSON.parse(readFileSync(`artifacts/${n}.json`, 'utf8')).abi;
+// a record as the next run will look: a third injection refused by the trusted-validator check
+const withTrust = (t) => {
+  const i = t.steps.findIndex((s) => s.error?.name === 'OverCap');
+  const extra = { ...t.steps[i], label: "injection, third try: take the attacker's own listing", hash: '0x' + 'ab'.repeat(32), block: t.steps[i].block + 1, error: { name: 'CallFailed', args: ['0x00'], inner: { name: 'ValidatorNotTrusted', args: ['0xBAD000000000000000000000000000000000BaD0'] } } };
+  return { ...t, steps: [...t.steps.slice(0, i + 1), extra, ...t.steps.slice(i + 1)] };
+};
+
+test('the hero lists every refusal in the record, whatever the run holds, with block numbers that cannot wrap', () => {
+  const v = runView(aevum, {});
+  for (const s of aevum.steps.filter((x) => x.status === 'reverted')) assert.ok(v.heroProof.includes(`${aevum.explorer}/tx/${s.hash}`), s.label);
+  assert.match(v.heroProof, /<td class="meta blk">block /);
+  assert.match(v.heroProof, /<div class="scroll"><table class="keytx">/);
+  assert.match(v.heroProof, /decodes the refusal itself/);
+  assert.match(v.heroProof, /id="recheckBtn" type="button" hidden/, 'the re-check button stays hidden until the script can run it');
+  const t = runView(withTrust(aevum), {});
+  assert.match(t.heroProof, /Injection refused: take the attacker&#39;s own listing/);
+  assert.match(t.heroProof, /pill bad">ValidatorNotTrusted/);
+  assert.equal((t.heroProof.match(/pill bad">/g) || []).length, aevum.steps.filter((x) => x.status === 'reverted').length + 1);
+});
+
+test('OverCap is shown in tUSD8 beside the raw units', () => {
+  const s = aevum.steps.find((x) => x.error?.name === 'OverCap');
+  assert.equal(refusalReason(s), `OverCap: ${human6(s.error.args[0])} tUSD8 left on the cap, ${human6(s.error.args[1])} asked (raw ${s.error.args[0]}, ${s.error.args[1]})`);
+  assert.match(runView(aevum, {}).timeline, /OverCap: 1\.00 tUSD8 left on the cap, 10,000\.00 asked \(raw 1000000, 10000000000\)/);
+  assert.equal(units2('1000000'), '1.00');
+  assert.equal(human6('10000000000'), '10,000.00');
+});
+
+test('every role is listed with its explorer link; the balance headers open each address\'s token transfers', () => {
+  const r = rolesView(aevum, aevum.explorer);
+  for (const k of ['principal', 'worker', 'validator', 'session', 'attacker']) assert.ok(r.includes(`${aevum.explorer}/address/${aevum.roles[k]}`), k);
+  const v = runView(aevum, {});
+  assert.equal(v.roles, r);
+  for (const a of [aevum.roles.principal, aevum.contracts.AgentAccount, aevum.contracts.FulfilmentGate, aevum.roles.worker, aevum.roles.attacker]) assert.ok(v.states.includes(`${aevum.explorer}/address/${a}?tab=token_transfer`), a);
+});
+
+test('the curl line re-reads a real recorded balance: the worker, at the release block', () => {
+  const v = runView(aevum, {});
+  const st = aevum.states.find((x) => x.step === 'S8');
+  assert.ok(v.curlLine.includes(balanceOfData(aevum.roles.worker)));
+  assert.ok(v.curlLine.includes('0x' + st.block.toString(16)));
+  assert.match(runView(local, {}).curlLine, /not recorded yet/);
+});
+
+test('an earlier run is shown as history, superseded, with its explorer link; the same run is never shown twice', () => {
+  const old = { ...aevum, started: '2026-12-01T10:00:00.000Z', commit: 'abcdef0123', contracts: { ...aevum.contracts, FulfilmentGate: '0x' + '12'.repeat(20) } };
+  const v = runView(aevum, { history: [old] });
+  assert.match(v.history, /earlier run, superseded/);
+  assert.match(v.history, /1 Dec 2026/);
+  assert.ok(v.history.includes(`${aevum.explorer}/address/0x${'12'.repeat(20)}`));
+  assert.equal(runView(aevum, { history: [aevum] }).history, '');
+  assert.equal(runView(aevum, {}).history, '');
+});
+
+test('the calldata caveat and the trust note read true for whichever record and contracts are shown', () => {
+  const now = contractFacts({ AgentAccount: art('AgentAccount'), FulfilmentGate: art('FulfilmentGate'), Fallmarket: art('Fallmarket') });
+  const newAbi = { AgentAccount: [{ type: 'error', name: 'ValidatorNotTrusted', inputs: [] }], FulfilmentGate: [{ type: 'function', name: 'release', inputs: [{ type: 'uint256' }, { type: 'bytes[]' }, { type: 'bytes32[]' }, { type: 'bytes' }, { type: 'tuple[]', components: [{ type: 'uint32' }] }] }] };
+  const next = contractFacts(newAbi);
+  assert.deepEqual(next, { trustList: true, citedOnly: true });
+  assert.equal(typeof now.trustList, 'boolean');
+  assert.deepEqual(contractFacts({}), { trustList: false, citedOnly: false });
+  // old contracts: every committed document goes on-chain
+  assert.match(calldataNote(aevum, { citedOnly: false }), /every source document committed for the job goes on-chain in full/);
+  // new contracts, old record: the record is described as what it did
+  assert.match(calldataNote(aevum, next), /In the recorded run, release sent every committed document in full/);
+  // new contracts, new record
+  assert.match(calldataNote(withTrust(aevum), next), /only the documents the answer cites go on-chain in full/);
+  assert.match(trustNote(aevum, {}), /would be paid, up to the session cap/);
+  assert.match(trustNote(aevum, next), /This recorded run predates that check/);
+  assert.match(trustNote(withTrust(aevum), next), /refused on-chain, <code>ValidatorNotTrusted<\/code>/);
+  assert.match(trustNote(withTrust(aevum), next), /only for accounts whose owner sets that list/);
+  const v = runView(aevum, { facts: now });
+  assert.match(v.ctoLine, /keep caps small/);
+  assert.match(v.faqStolen, /keep caps small/);
+  assert.match(v.riskValidator, /a worker can name itself/);
+  assert.match(runView(withTrust(aevum), { facts: next }).ctoLine, /a job whose validator the owner trusts/);
+});
+
+test('the DocDec board is the source\'s own record: 5 of 9 pass, C6 1,383 of 1,383, C2 one failed claim, C7b and C8 listed', () => {
+  const R = JSON.parse(readFileSync('data/docdec-record.json', 'utf8'));
+  const M = JSON.parse(readFileSync('data/docdec-measured.json', 'utf8'));
+  const b = docdecBoard(R, M);
+  const passing = Object.values(R.claims).filter((c) => c.pass).length + (M.c8.pass ? 1 : 0);
+  assert.equal(b.n, Object.keys(R.claims).length + 1);
+  assert.equal(b.passN, passing);
+  assert.equal(`${b.passN} of ${b.n}`, '5 of 9');
+  assert.match(b.pills, />5 PASS</);
+  assert.match(b.pills, />4 FAIL</);
+  assert.match(b.rows, /1,383 of 1,383 audited answers/);
+  assert.doesNotMatch(b.rows, /955/);
+  assert.match(b.rows, /pill bad">FAIL<\/span><\/td><td>C2<\/td>/);
+  assert.match(b.rows, /<td>C7b<\/td>/);
+  assert.match(b.rows, /pill ok">PASS<\/span><\/td><td>C8<\/td>/);
+  assert.equal(docdecBoard(null, null), null);
+  assert.equal(docdecBoard({ claims: { X: { pass: true, claim: 'x', detail: { nonsense: 1 } } } }, null).passN, 1, 'an unknown or odd claim never throws');
+});
+
+test('the spending wall asks for a real amount instead of predicting on garbage', () => {
+  const gate = aevum.contracts.FulfilmentGate;
+  for (const a of ['', '-1', 'abc', '1e3', ' ', '1..2']) assert.equal(wallView({ to: 'gate', amount: a, spent: '0', revoked: false, cap: 2 }, gate).cls, 'ASK', JSON.stringify(a));
+  assert.match(wallView({ to: 'gate', amount: '-5', spent: '0', revoked: false }, gate).text, /Enter an amount of 0 or more tUSD8/);
+  assert.equal(wallView({ to: 'gate', amount: '1', spent: '-1', revoked: false }, gate).cls, 'ASK');
+  assert.equal(wallView({ to: 'gate', amount: '0', spent: '0', revoked: false, cap: 2 }, gate).cls, 'PASS');
+  assert.match(wallView({ to: 'gate', amount: '3', spent: '0', revoked: false, cap: 5 }, gate).text, /^The chain would execute this/);
+  assert.match(wallView({ to: 'gate', amount: '3', spent: '0', revoked: false, cap: 2 }, gate).text, /past its 2\.00 tUSD8 cap/);
+  assert.equal(tokenAmount('0.50'), 0.5);
+  assert.equal(tokenAmount('.5'), 0.5);
+  assert.equal(tokenAmount(null), null);
+});
+
+test('malformed claims get a plain message with the shape to use', () => {
+  const p = aevum.deliverables.job1;
+  for (const c of ['{not json', '{"doc":1}', '"text"', '42']) {
+    const r = verifyView(p.question, job.sources, p.answer, c);
+    assert.equal(r.cls, 'FAIL', c);
+    assert.match(r.text, /The claims box is not valid JSON\. It should look like \[\{"doc":0,"start":0,"end":12\}\]/);
+  }
+});
+
+test('the re-check plan covers every hash and every balance cell, and the comparisons catch each kind of drift', () => {
+  const plan = recheckPlan(aevum);
+  assert.equal(plan.receipts.length, aevum.steps.length);
+  assert.equal(plan.balances.length, aevum.states.length * 5);
+  assert.equal(recheckPlan(local), null, 'a local run has nothing on Aevum to re-check');
+  const s = aevum.steps.find((x) => x.contract);
+  const e = plan.receipts.find((x) => x.hash === s.hash);
+  const good = { status: '0x1', blockNumber: '0x' + s.block.toString(16), gasUsed: '0x' + BigInt(s.gasUsed).toString(16), contractAddress: s.contract.toUpperCase().replace('0X', '0x') };
+  assert.deepEqual(receiptDiffs(e, good), []);
+  assert.match(receiptDiffs(e, { ...good, status: '0x0' })[0], /status success recorded, reverted on chain/);
+  assert.match(receiptDiffs(e, { ...good, blockNumber: '0x1' })[0], /block/);
+  assert.match(receiptDiffs(e, { ...good, gasUsed: '0x1' })[0], /gas/);
+  assert.match(receiptDiffs(e, { ...good, contractAddress: '0x' + '00'.repeat(20) })[0], /contract/);
+  assert.deepEqual(receiptDiffs(e, null), ['no receipt on the chain']);
+  const b = plan.balances.find((x) => x.expect === '1.00');
+  assert.equal(balanceDiff(b, '0x' + (1000000).toString(16).padStart(64, '0')), '');
+  assert.equal(balanceDiff(b, '0x0'), '1.00 recorded, 0.00 on chain');
+  assert.equal(balanceDiff(b, undefined), 'no balance returned');
+  assert.equal(balanceOfData('0xBAD000000000000000000000000000000000BaD0'), '0x70a08231000000000000000000000000bad000000000000000000000000000000000bad0');
 });

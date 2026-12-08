@@ -6,30 +6,9 @@
 // then the earlier sentence, so the same input always gives the same deliverable.
 // If no sentence shares a content term with the question, it refuses (no claims).
 
-import { terms, utf8 } from './verify.mjs';
-
-// Sentences of `doc` as { text, start, end } with BYTE offsets. A sentence ends at . ! ? or a blank line;
-// leading whitespace and markdown list/heading markers are trimmed off the span, never rewritten.
-export function sentences(doc) {
-  if (typeof doc !== 'string') return [];
-  const out = [];
-  const re = /[^.!?\n]+(?:[.!?]+|(?=\n)|$)/g;
-  let m;
-  while ((m = re.exec(doc)) !== null) {
-    let s = m[0];
-    let at = m.index;
-    const lead = s.match(/^[\s#>*\-|]+/);
-    if (lead) {
-      at += lead[0].length;
-      s = s.slice(lead[0].length);
-    }
-    s = s.replace(/\s+$/, '');
-    if (s.length < 12) continue;
-    const start = utf8(doc.slice(0, at)).length;
-    out.push({ text: s, start, end: start + utf8(s).length });
-  }
-  return out;
-}
+// The sentence rule lives in the verifier, not here: the reader copies exactly the spans the verifier accepts
+// as whole sentences, and the worker's module never gets to define what the verifier will accept.
+import { terms, sentences } from './verify.mjs';
 
 export function readAnswer(question, sources) {
   try {

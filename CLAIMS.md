@@ -1,7 +1,11 @@
 # Pre-registered claims
 
-Written **before** the first test run or testnet run (19 Nov 2026). Each claim names the check that decides it.
-A claim that fails stays on this page, marked FAILED. Results are filled in below each claim only from real runs.
+What git proves: the claims table below, P1 to P12, was committed in the repository's first commit
+(`8b6bb5e`, 19 Nov 2026), and those rows are unchanged since (`git log -p CLAIMS.md` shows every edit to this file).
+That commit also held the code and the first local results, so git does not prove the claims were written before any
+test ran; it proves they were fixed before the testnet run and never moved to fit a result. P12 stayed PENDING until
+the testnet run. Each claim names the check that decides it. A claim that fails stays on this page, marked FAILED.
+Results are filled in from real runs only, by `tools/aevum-go.mjs` from the chain's own receipts.
 
 | # | Claim | Decided by | Pass bar |
 |---|---|---|---|

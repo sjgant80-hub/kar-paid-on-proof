@@ -13,6 +13,21 @@ pragma solidity 0.8.24;
 // Otherwise release() reverts and the escrow stays put; a FAIL verdict (or the deadline) refunds the buyer.
 // What this proves: the answer's exact words sit at the stated offsets of the committed sources, and the
 // named verifier signed off. It does not prove the answer is the best one, or that the sources are true.
+//
+// Who picks the validator. The worker names a validator in its listing, and it may name itself. So the
+// buyer has to agree to that validator before any money moves:
+//   - a buyer that is a contract (the agent's smart account) must answer trustsValidator(validator) with
+//     true at openJob, or the job is refused with ValidatorNotTrusted. Its owner keeps that list; the agent's
+//     session key cannot change it. A contract buyer that does not answer trustsValidator cannot open a job.
+//   - a buyer that is a plain key (an EOA) has no list to ask: it chooses the listing, and so the validator,
+//     for itself.
+// What counts as an answer. The verdict counts only once the listing's validator has answered for this
+// job's worker with responseHash equal to the deliverable hash. A pending request (responseHash still 0,
+// whatever its lastUpdate says, as in the reference ERC-8004 registry) is not an answer, so neither
+// release() nor refund() can act on it.
+// What goes on-chain at release. The caller sends the hash of every committed document (they rebuild
+// sourcesRoot) and the full text of only the documents a claim cites; the rest are sent as empty bytes and
+// never appear in calldata.
 
 interface IERC20G {
     function transfer(address to, uint256 amount) external returns (bool);
@@ -30,6 +45,10 @@ interface IValidationRegistryG {
         external
         view
         returns (address validatorAddress, uint256 agentId, uint8 response, bytes32 responseHash, string memory tag, uint256 lastUpdate);
+}
+
+interface IBuyerPolicyG {
+    function trustsValidator(address validator) external view returns (bool);
 }
 
 interface IFallmarketG {
@@ -89,6 +108,7 @@ contract FulfilmentGate {
 
     error ZeroAddress();
     error ListingNotLive();
+    error ValidatorNotTrusted(address validator);
     error NotAgentWallet();
     error EmptyHash();
     error BadDeadline();
@@ -130,6 +150,9 @@ contract FulfilmentGate {
         jobId = ++jobCount;
         Job storage j = _jobs[jobId];
         (j.workerAgentId, j.validator, j.amount,,,) = IFallmarketG(market).getListing(listingId);
+        if (msg.sender.code.length != 0) {
+            if (!IBuyerPolicyG(msg.sender).trustsValidator(j.validator)) revert ValidatorNotTrusted(j.validator);
+        }
         j.listingId = listingId;
         j.buyerAgentId = buyerAgentId;
         j.buyer = msg.sender;
@@ -156,13 +179,17 @@ contract FulfilmentGate {
 
     // ── 3. release on proof, or revert ──────────────────────────────────────
 
-    function release(uint256 jobId, bytes[] calldata docs, bytes calldata answer, Claim[] calldata claims) external {
+    // hashes: keccak256 of every committed document, in order. docs: the same length; the full bytes of each
+    // document a claim cites, empty bytes for the rest.
+    function release(uint256 jobId, bytes32[] calldata hashes, bytes[] calldata docs, bytes calldata answer, Claim[] calldata claims)
+        external
+    {
         Job storage j = _get(jobId);
         if (j.state != State.Submitted) revert BadState();
         bytes32 h = requestHashOf(jobId, j.deliverableHash);
         (bool ok, uint8 response) = _verdict(j, h);
         if (!ok || response < PASS) revert NotValidated(response);
-        _checkGrounded(j, docs, answer, claims);
+        _checkGrounded(j, hashes, docs, answer, claims);
         address to = IIdentityRegistryG(identity).getAgentWallet(j.workerAgentId);
         if (to == address(0)) revert WorkerWalletUnset();
         j.state = State.Released;
@@ -205,26 +232,38 @@ contract FulfilmentGate {
 
     // ── internals ────────────────────────────────────────────────────────────
 
-    // ok = the job's own validator has answered, for the job's own worker; response = its 0..100 verdict.
+    // ok = the job's own validator has answered, for the job's own worker, about this exact deliverable:
+    // its responseHash is the deliverable hash (never 0 once submitted, so an unanswered request never
+    // counts, whatever the registry keeps in lastUpdate). response = its 0..100 verdict.
     function _verdict(Job storage j, bytes32 h) private view returns (bool ok, uint8 response) {
-        (address v, uint256 agentId, uint8 r,,, uint256 lastUpdate) = IValidationRegistryG(validation).getValidationStatus(h);
-        ok = v == j.validator && agentId == j.workerAgentId && lastUpdate != 0;
+        (address v, uint256 agentId, uint8 r, bytes32 responseHash,,) = IValidationRegistryG(validation).getValidationStatus(h);
+        ok = v == j.validator && agentId == j.workerAgentId && responseHash == j.deliverableHash;
         response = r;
     }
 
-    function _checkGrounded(Job storage j, bytes[] calldata docs, bytes calldata answer, Claim[] calldata claims) private view {
-        if (docs.length == 0 || docs.length > MAX_DOCS) revert BadSources();
-        bytes32[] memory hs = new bytes32[](docs.length);
-        for (uint256 i = 0; i < docs.length; i++) {
-            hs[i] = keccak256(docs[i]);
+    function _checkGrounded(Job storage j, bytes32[] calldata hashes, bytes[] calldata docs, bytes calldata answer, Claim[] calldata claims)
+        private
+        view
+    {
+        uint256 n = hashes.length;
+        if (n == 0) revert BadSources();
+        if (n > MAX_DOCS) revert BadSources();
+        if (docs.length != n) revert BadSources();
+        for (uint256 i = 0; i < n; i++) {
+            if (docs[i].length != 0) {
+                if (keccak256(docs[i]) != hashes[i]) revert SourcesMismatch();
+            }
         }
-        if (keccak256(abi.encode(hs)) != j.sourcesRoot) revert SourcesMismatch();
+        if (keccak256(abi.encode(hashes)) != j.sourcesRoot) revert SourcesMismatch();
         if (deliverableHashOf(j.questionHash, answer, claims) != j.deliverableHash) revert DeliverableMismatch();
         if (claims.length == 0 || claims.length > MAX_CLAIMS) revert NoClaims();
         bytes memory rebuilt = "";
         for (uint256 i = 0; i < claims.length; i++) {
             Claim calldata c = claims[i];
-            if (c.doc >= docs.length || c.start >= c.end || c.end > docs[c.doc].length) revert BadClaim(i);
+            if (c.doc >= n) revert BadClaim(i);
+            if (c.start >= c.end) revert BadClaim(i);
+            // a document sent as empty bytes has length 0, so a claim on it always lands here
+            if (c.end > docs[c.doc].length) revert BadClaim(i);
             if (i > 0) rebuilt = bytes.concat(rebuilt, " ");
             rebuilt = bytes.concat(rebuilt, docs[c.doc][c.start:c.end]);
         }

@@ -1,6 +1,6 @@
 {
- "gate": "kar-trust-layer mutation gate",
- "started": "2026-11-19T01:09:32.332Z",
+ "gate": "kar-paid-on-proof mutation gate",
+ "started": "2026-12-08T12:49:02.421Z",
  "witness": "witness",
  "files": [
   {
@@ -9,8 +9,8 @@
     "test/kernels.test.mjs"
    ],
    "witness": {
-    "total": 49,
-    "killed": 49,
+    "total": 55,
+    "killed": 55,
     "survived": [],
     "ignored": [],
     "score": 1,
@@ -20,11 +20,13 @@
     "verifyDeliverable": true,
     "terms": true,
     "coverage": true,
-    "locate": true
+    "locate": true,
+    "sentences": true,
+    "isWholeSentence": true
    }
   }
  ],
- "finished": "2026-11-19T01:22:49.481Z",
+ "finished": "2026-12-08T12:50:59.829Z",
  "clean": true,
  "baselineReasons": {
   "about": "Reviewed equivalent mutants: a mutation no test can tell apart from the original because the behaviour is identical. Each needs a written reason. Empty means every mutant must be killed.",

@@ -1,6 +1,6 @@
 {
-  "name": "Kar Trust Layer",
-  "short_name": "Trust Layer",
+  "name": "Kar Paid-on-Proof",
+  "short_name": "Paid-on-Proof",
   "description": "Settlement that waits for proof: agent payments released only on verified delivery, on QDay Aevum testnet.",
   "start_url": "./",
   "display": "standalone",

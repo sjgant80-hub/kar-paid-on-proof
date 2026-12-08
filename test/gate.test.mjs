@@ -1,7 +1,8 @@
 // FulfilmentGate: money moves only on (verifier PASS for this exact deliverable) AND (on-chain verbatim re-check).
 import { test, before } from 'node:test';
+import { encodeFunctionData, decodeErrorResult } from 'viem';
 import { world, K, addr, acct, assert, units, stringToHex, walletSig } from './helpers.mjs';
-import { sourcesRoot, questionHash, deliverableHash, requestHash, locate } from '../sdk/index.mjs';
+import { sourcesRoot, questionHash, deliverableHash, requestHash, locate, docHashes, releaseArgs } from '../sdk/index.mjs';
 
 const ZERO32 = '0x' + '00'.repeat(32);
 const ZERO = '0x0000000000000000000000000000000000000000';
@@ -12,6 +13,7 @@ const claimOf = (doc, phrase, docs = DOCS) => ({ doc, ...locate(docs[doc], phras
 const GOOD = { answer: ANSWER, claims: [claimOf(1, ANSWER)] };
 
 let w, token, identity, validation, market, gate, L, PRICE;
+const DH = new Map(); // request hash -> the deliverable hash it was made for
 
 before(async () => {
   w = await world();
@@ -39,15 +41,24 @@ async function openJob({ docs = DOCS, q = Q, deadlineIn = 86400n, listing } = {}
 async function submit(job, d, who = K.bob) {
   const dh = deliverableHash(job.q, d.answer, d.claims);
   await w.ok(w.send(who, gate, 'FulfilmentGate', 'submit', [job.id, dh, 'data:deliverable']));
-  return requestHash(w.chain.chainId, gate, job.id, dh);
+  const rh = requestHash(w.chain.chainId, gate, job.id, dh);
+  DH.set(rh, dh);
+  return rh;
 }
-async function validate(rh, response, { validator = K.validator, agentId = 2n, requester = K.bob, respond = true } = {}) {
+// the validator answers naming the deliverable it judged (responseHash = the deliverable hash), unless told otherwise
+async function validate(rh, response, { validator = K.validator, agentId = 2n, requester = K.bob, respond = true, responseHash } = {}) {
   const vAddr = Object.entries(K).find(([, k]) => k === validator)[0];
   await w.ok(w.send(requester, validation, 'ValidationRegistry', 'validationRequest', [addr[vAddr], agentId, 'data:req', rh]));
-  if (respond) await w.ok(w.send(validator, validation, 'ValidationRegistry', 'validationResponse', [rh, response, '', ZERO32, 'docdec-verbatim-v1']));
+  if (respond) await answer(rh, response, { validator, responseHash });
 }
-const release = (job, d, docs = job.docs, from = K.carol) =>
-  w.send(from, gate, 'FulfilmentGate', 'release', [job.id, docs.map(stringToHex), stringToHex(d.answer), d.claims], { allowRevert: true });
+const answer = (rh, response, { validator = K.validator, responseHash, registry = validation } = {}) =>
+  w.ok(w.send(validator, registry, 'ValidationRegistry', 'validationResponse', [rh, response, '', responseHash ?? DH.get(rh) ?? ZERO32, 'docdec-verbatim-v1']));
+// what the SDK sends: every document's hash, the cited documents in full, the rest empty
+const release = (job, d, docs = job.docs, from = K.carol, { all = false, to = gate } = {}) =>
+  w.send(from, to, 'FulfilmentGate', 'release', releaseArgs(job.id, docs, d.answer, d.claims, { all }), { allowRevert: true });
+// hashes and documents given apart, to test them apart (docs: text, or null for empty bytes)
+const releaseRaw = (job, d, hashes, docs) =>
+  w.send(K.carol, gate, 'FulfilmentGate', 'release', [job.id, hashes, docs.map((t) => (t == null ? '0x' : stringToHex(t))), stringToHex(d.answer), d.claims], { allowRevert: true });
 const refund = (job) => w.send(K.carol, gate, 'FulfilmentGate', 'refund', [job.id], { allowRevert: true });
 const bal = (a) => w.read(token, 'MockUSD8', 'balanceOf', [a]);
 const state = async (job) => Number((await w.read(gate, 'FulfilmentGate', 'getJob', [job.id])).state);
@@ -102,6 +113,57 @@ test('the views hash exactly as the SDK does', async () => {
   const dh = deliverableHash(Q, GOOD.answer, GOOD.claims);
   assert.equal(await w.read(gate, 'FulfilmentGate', 'deliverableHashOf', [questionHash(Q), stringToHex(GOOD.answer), GOOD.claims]), dh);
   assert.equal(await w.read(gate, 'FulfilmentGate', 'requestHashOf', [job.id, dh]), requestHash(w.chain.chainId, gate, job.id, dh));
+});
+
+// ── openJob: who picks the validator ───────────────────────────────────────
+// A contract buyer (the agent's smart account) must trust the listing's validator; the owner keeps that list.
+async function smartBuyer(name, contract, args) {
+  const r = await w.ok(w.send(K.owner, identity, 'AgentIdentityRegistry', 'register', [`ipfs://${name}`]));
+  const agentId = w.ev(r, 'Registered')[0].args.agentId;
+  const wallet = await w.deploy(contract, args);
+  const dl = (await w.chain.time()) + 60n;
+  const sig = contract === 'AgentAccount' ? await walletSig(w, identity, agentId, wallet, acct.owner, dl) : '0x';
+  await w.ok(w.send(K.owner, identity, 'AgentIdentityRegistry', 'setAgentWallet', [agentId, wallet, dl, sig]));
+  await w.ok(w.send(K.owner, token, 'MockUSD8', 'mint', [wallet, units(10)]));
+  return { agentId, wallet };
+}
+const openFor = async (agentId, listing) => encodeFunctionData({ abi: w.art.FulfilmentGate.abi, functionName: 'openJob',
+  args: [listing, agentId, questionHash(Q), sourcesRoot(DOCS), (await w.chain.time()) + 86400n] });
+
+test('a smart-account buyer can open a job only on a listing whose validator its owner trusts', async () => {
+  const { agentId, wallet } = await smartBuyer('smart buyer', 'AgentAccount', [addr.owner, token]);
+  const exec = (to, data) => w.send(K.owner, wallet, 'AgentAccount', 'execute', [to, 0n, data], { allowRevert: true });
+  const approve = encodeFunctionData({ abi: w.art.MockUSD8.abi, functionName: 'approve', args: [gate, units(10)] });
+  await w.ok(exec(token, approve));
+  const inner = (r) => decodeErrorResult({ abi: w.art.FulfilmentGate.abi, data: r.error.args[0] });
+  // nobody trusted yet: refused, nothing escrowed
+  const r1 = await w.reverts(exec(gate, await openFor(agentId, L)), 'CallFailed');
+  assert.equal(inner(r1).errorName, 'ValidatorNotTrusted');
+  assert.deepEqual(inner(r1).args, [addr.validator]);
+  assert.equal(await bal(wallet), units(10));
+  // a self-validated listing: the worker (bob) names himself
+  const mine = (await w.ok(w.send(K.bob, market, 'Fallmarket', 'list', [2n, addr.bob, PRICE, (await w.chain.time()) + 86400n, 'self']))).events.find((e) => e.name === 'Listed').args.listingId;
+  await w.ok(w.send(K.owner, wallet, 'AgentAccount', 'setTrustedValidator', [addr.validator, true]));
+  const r2 = await w.ok(exec(gate, await openFor(agentId, L)));
+  assert.equal(w.ev(r2, 'JobOpened')[0].args.buyerAgentId, agentId);
+  assert.equal(await bal(wallet), units(10) - PRICE);
+  const r3 = await w.reverts(exec(gate, await openFor(agentId, mine)), 'CallFailed');
+  assert.equal(inner(r3).errorName, 'ValidatorNotTrusted');
+  assert.deepEqual(inner(r3).args, [addr.bob]);
+  await w.ok(w.send(K.owner, wallet, 'AgentAccount', 'setTrustedValidator', [addr.validator, false]));
+  assert.equal(inner(await w.reverts(exec(gate, await openFor(agentId, L)), 'CallFailed')).errorName, 'ValidatorNotTrusted');
+});
+
+test('a contract buyer that does not answer trustsValidator cannot open a job; a plain-key buyer chooses for itself', async () => {
+  const { agentId, wallet } = await smartBuyer('forwarder', 'MockForwarder', []);
+  const exec = (to, data) => w.send(K.owner, wallet, 'MockForwarder', 'exec', [to, data], { allowRevert: true });
+  await w.ok(exec(token, encodeFunctionData({ abi: w.art.MockUSD8.abi, functionName: 'approve', args: [gate, units(10)] })));
+  const r = await exec(gate, await openFor(agentId, L));
+  assert.equal(r.status, 'reverted');
+  assert.equal(await bal(wallet), units(10));
+  // alice is a plain key: no list to ask, the self-validated listing opens
+  const mine = (await w.ok(w.send(K.bob, market, 'Fallmarket', 'list', [2n, addr.bob, PRICE, (await w.chain.time()) + 86400n, 'self']))).events.find((e) => e.name === 'Listed').args.listingId;
+  await w.ok(w.send(K.alice, gate, 'FulfilmentGate', 'openJob', [mine, 1n, questionHash(Q), sourcesRoot(DOCS), (await w.chain.time()) + 100n]));
 });
 
 // ── openJob guards ──────────────────────────────────────────────────────────
@@ -192,8 +254,55 @@ test('a verdict of 99 is not a pass; 100 is', async () => {
   const rh = await submit(job, GOOD);
   await validate(rh, 99);
   await w.reverts(release(job, GOOD), 'NotValidated', [99]);
-  await w.ok(w.send(K.validator, validation, 'ValidationRegistry', 'validationResponse', [rh, 100, '', ZERO32, 't']));
+  await answer(rh, 100);
   await w.ok(release(job, GOOD));
+});
+
+test('a verdict counts only when its responseHash is the deliverable hash', async () => {
+  const job = await openJob();
+  const rh = await submit(job, GOOD);
+  await validate(rh, 100, { responseHash: ZERO32 });
+  await w.reverts(release(job, GOOD), 'NotValidated', [100]);
+  await answer(rh, 100, { responseHash: requestHash(w.chain.chainId, gate, job.id, ZERO32) });
+  await w.reverts(release(job, GOOD), 'NotValidated', [100]);
+  await answer(rh, 0, { responseHash: ZERO32 });
+  await w.reverts(refund(job), 'NotRefundable');
+  await answer(rh, 100);
+  await w.ok(release(job, GOOD));
+});
+
+test('against a registry with the reference timing (lastUpdate set at request), release and refund both wait for the answer', async () => {
+  const ref = await w.deploy('RefValidationRegistry');
+  const g2 = await w.deploy('FulfilmentGate', [token, identity, ref, market]);
+  await w.ok(w.send(K.alice, token, 'MockUSD8', 'approve', [g2, units(10)]));
+  const open2 = async () => {
+    const r = await w.ok(w.send(K.alice, g2, 'FulfilmentGate', 'openJob', [L, 1n, questionHash(Q), sourcesRoot(DOCS), (await w.chain.time()) + 86400n]));
+    const id = w.ev(r, 'JobOpened')[0].args.jobId;
+    const dh = deliverableHash(Q, GOOD.answer, GOOD.claims);
+    await w.ok(w.send(K.bob, g2, 'FulfilmentGate', 'submit', [id, dh, 'x']));
+    const rh = requestHash(w.chain.chainId, g2, id, dh);
+    await w.ok(w.send(K.bob, ref, 'RefValidationRegistry', 'validationRequest', [addr.validator, 2n, 'x', rh]));
+    return { id, dh, rh, docs: DOCS };
+  };
+  const rel2 = (job) => release(job, GOOD, DOCS, K.carol, { to: g2 });
+  const ref2 = (job) => w.send(K.carol, g2, 'FulfilmentGate', 'refund', [job.id], { allowRevert: true });
+  const st = (rh) => w.read(ref, 'RefValidationRegistry', 'getValidationStatus', [rh]);
+
+  const paid = await open2();
+  assert.notEqual((await st(paid.rh))[5], 0n); // pending, yet lastUpdate is already set
+  assert.equal(await w.read(ref, 'RefValidationRegistry', 'hasResponse', [paid.rh]), false);
+  await w.reverts(rel2(paid), 'NotValidated', [0]);
+  await w.reverts(ref2(paid), 'NotRefundable');
+  await w.ok(w.send(K.validator, ref, 'RefValidationRegistry', 'validationResponse', [paid.rh, 100, '', paid.dh, 'docdec-verbatim-v1']));
+  await w.ok(rel2(paid));
+
+  const failed = await open2();
+  await w.reverts(ref2(failed), 'NotRefundable');
+  await w.reverts(rel2(failed), 'NotValidated', [0]);
+  await w.ok(w.send(K.validator, ref, 'RefValidationRegistry', 'validationResponse', [failed.rh, 0, '', failed.dh, 'docdec-verbatim-v1']));
+  const before = await bal(addr.alice);
+  await w.ok(ref2(failed));
+  assert.equal((await bal(addr.alice)) - before, PRICE);
 });
 
 test('a PASS from someone other than the listing\'s validator does not count', async () => {
@@ -217,6 +326,35 @@ test('sources must hash to the committed root; 0 or 17 documents are refused', a
   await w.reverts(release(job, GOOD, []), 'BadSources');
   await w.reverts(release(job, GOOD, Array(17).fill(DOCS[1])), 'BadSources');
   await w.reverts(release(job, GOOD, [DOCS[1], DOCS[0]]), 'SourcesMismatch');
+});
+
+test('only the cited documents need their text: the rest go as hashes; sending every one in full is also accepted', async () => {
+  const job = await passed();
+  const args = releaseArgs(job.id, DOCS, GOOD.answer, GOOD.claims);
+  assert.deepEqual(args[1], docHashes(DOCS));
+  assert.equal(args[2][0], '0x');
+  await w.ok(release(job, GOOD));
+  const full = await passed();
+  await w.ok(release(full, GOOD, DOCS, K.carol, { all: true }));
+});
+
+test('a document sent in full must hash to its named hash, even when the quote still matches', async () => {
+  const job = await passed();
+  // same text at the cited offsets, different document: the root (built from the hashes) still matches
+  await w.reverts(releaseRaw(job, GOOD, docHashes(DOCS), [null, DOCS[1] + ' (edited)']), 'SourcesMismatch');
+  await w.reverts(releaseRaw(job, GOOD, docHashes(DOCS), [DOCS[1], DOCS[1]]), 'SourcesMismatch');
+  // right documents, wrong hashes: the root does not match
+  await w.reverts(releaseRaw(job, GOOD, docHashes([DOCS[0], DOCS[1] + ' ']), [null, null]), 'SourcesMismatch');
+  await w.ok(releaseRaw(job, GOOD, docHashes(DOCS), [DOCS[0], DOCS[1]]));
+});
+
+test('a claim on a document sent as empty bytes is BadClaim; hashes and documents of unequal length are BadSources', async () => {
+  const job = await passed();
+  await w.reverts(releaseRaw(job, GOOD, docHashes(DOCS), [DOCS[0], null]), 'BadClaim', [0n]);
+  await w.reverts(releaseRaw(job, GOOD, docHashes(DOCS), [DOCS[1]]), 'BadSources');
+  await w.reverts(releaseRaw(job, GOOD, docHashes(DOCS), [null, DOCS[1], DOCS[1]]), 'BadSources');
+  await w.reverts(releaseRaw(job, GOOD, [], []), 'BadSources');
+  await w.ok(releaseRaw(job, GOOD, docHashes(DOCS), [null, DOCS[1]]));
 });
 
 test('16 documents is the inclusive limit', async () => {

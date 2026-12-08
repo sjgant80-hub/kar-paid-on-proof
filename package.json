@@ -25,7 +25,8 @@
     "test": "node --test --test-concurrency=1 \"test/*.test.mjs\"",
     "flow:local": "node flow.mjs --network local",
     "flow:aevum": "node flow.mjs --network aevum",
-    "gate": "node tools/mutation-gate.mjs"
+    "gate": "node tools/mutation-gate.mjs",
+    "verify": "node tools/verify-run.mjs"
   },
   "dependencies": {
     "@ethereumjs/block": "5.3.0",

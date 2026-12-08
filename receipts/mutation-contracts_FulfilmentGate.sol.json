@@ -1,0 +1,35 @@
+{
+ "gate": "kar-paid-on-proof mutation gate",
+ "started": "2026-12-08T12:59:14.875Z",
+ "witness": "witness",
+ "files": [
+  {
+   "file": "contracts/FulfilmentGate.sol",
+   "tests": [
+    "test/gate.test.mjs"
+   ],
+   "witness": {
+    "total": 42,
+    "killed": 42,
+    "survived": [],
+    "ignored": [],
+    "score": 1,
+    "clean": true
+   },
+   "solidity": {
+    "file": "contracts/FulfilmentGate.sol",
+    "total": 55,
+    "killed": 55,
+    "survived": [],
+    "score": 1,
+    "clean": true
+   }
+  }
+ ],
+ "finished": "2026-12-08T13:31:19.257Z",
+ "clean": true,
+ "baselineReasons": {
+  "about": "Reviewed equivalent mutants: a mutation no test can tell apart from the original because the behaviour is identical. Each needs a written reason. Empty means every mutant must be killed.",
+  "solidity": []
+ }
+}

@@ -2,7 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { runFlow, ATTACKER, paraphrase } from '../lib/flow.mjs';
+import { encodeErrorResult } from 'viem';
+import { runFlow, ATTACKER, paraphrase, unwrapCallFailed } from '../lib/flow.mjs';
 import { createLocalChain } from '../lib/chain-local.mjs';
 import { LOCAL_KEYS, loadJob } from '../lib/setup.mjs';
 import { artifacts } from './helpers.mjs';
@@ -12,10 +13,24 @@ test('the full flow runs end to end and every check holds', async () => {
   const art = await artifacts();
   const chain = await createLocalChain({ abis: Object.values(art).map((a) => a.abi), fund: [LOCAL_KEYS.principal] });
   const trail = await runFlow(chain, { keys: LOCAL_KEYS, art, job: loadJob() });
-  assert.ok(trail.checks.length >= 20);
+  assert.ok(trail.checks.length >= 30);
   assert.ok(trail.checks.every((c) => c.ok));
   const refused = trail.steps.filter((s) => s.status === 'reverted').map((s) => s.error.name);
-  assert.deepEqual(refused, ['RecipientNotAllowed', 'OverCap', 'NotValidated', 'SessionNotActive']);
+  assert.deepEqual(refused, ['RecipientNotAllowed', 'OverCap', 'ValidatorNotTrusted', 'NotValidated', 'SessionNotActive']);
+  // the third injection is refused by the gate inside the account's call: the record names both
+  const third = trail.steps.find((s) => s.error?.name === 'ValidatorNotTrusted');
+  assert.equal(third.step, 'S5');
+  assert.equal(third.error.via.name, 'CallFailed');
+  assert.equal(third.error.args[0], trail.roles.worker);
+  assert.equal(third.preview.ok, true);
+  assert.ok(trail.steps.some((s) => s.step === 'S2' && /trusts the DocDec verifier/.test(s.label) && s.status === 'success'));
+  assert.ok(trail.steps.some((s) => s.step === 'S3' && /ITSELF as the validator/.test(s.label) && s.status === 'success'));
+  assert.deepEqual(trail.final.trustedValidators, { docdecVerifier: true, worker: false });
+  assert.equal(trail.final.selfListingLive, true);
+  // only the cited documents went on-chain in full
+  assert.deepEqual(trail.release.cited, [1]);
+  assert.deepEqual(trail.release.withheld, [0, 2]);
+  assert.ok(trail.release.bytes < trail.release.bytesIfEveryDocumentSent);
   assert.equal(trail.final.balances.attacker, '0.00');
   assert.equal(trail.final.balances.gate, '0.00');
   assert.equal(trail.final.balances.worker, '1.00');
@@ -27,6 +42,18 @@ test('the full flow runs end to end and every check holds', async () => {
   assert.equal(trail.screen.flagged, true);
   assert.equal(trail.roles.attacker, ATTACKER);
   for (const s of trail.steps) assert.match(s.hash, /^0x[0-9a-f]{64}$/);
+});
+
+test('unwrapCallFailed names the inner error and keeps the wrapper; anything else passes through', async () => {
+  const art = await artifacts();
+  const abi = Object.values(art).flatMap((a) => a.abi);
+  const inner = encodeErrorResult({ abi: art.FulfilmentGate.abi, errorName: 'ValidatorNotTrusted', args: [ATTACKER] });
+  assert.deepEqual(unwrapCallFailed({ name: 'CallFailed', args: [inner] }, abi), { name: 'ValidatorNotTrusted', args: [ATTACKER], via: { name: 'CallFailed', args: [inner] } });
+  const empty = { name: 'CallFailed', args: ['0x'] };
+  assert.equal(unwrapCallFailed(empty, abi), empty);
+  const other = { name: 'OverCap', args: [1n, 2n] };
+  assert.equal(unwrapCallFailed(other, abi), other);
+  assert.equal(unwrapCallFailed(null, abi), null);
 });
 
 test('paraphrase always changes the words', () => {

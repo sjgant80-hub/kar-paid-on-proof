@@ -1,6 +1,6 @@
 // AgentAccount: the session key's wall. Cap, expiry, allowlist, signature, nonce, revoke: each on both sides.
 import { test, before } from 'node:test';
-import { encodeFunctionData, keccak256 } from 'viem';
+import { encodeFunctionData, decodeErrorResult, keccak256 } from 'viem';
 import { world, K, addr, acct, assert, units } from './helpers.mjs';
 import { sessionActionTypedData, checkSessionAction, KIND_CALL, KIND_TRANSFER } from '../sdk/index.mjs';
 
@@ -153,6 +153,33 @@ test('grant: owner only, no zero key, no re-grant of a used key, expiry must be 
   const now2 = await w.chain.time();
   await w.ok(w.send(K.owner, account, 'AgentAccount', 'grantSession', [addr.alice, 1n, now2 + 1n, []]));
   await w.reverts(w.send(K.stranger, account, 'AgentAccount', 'revokeSession', [addr.alice], { allowRevert: true }), 'NotOwner');
+});
+
+test('the trust list: the owner sets and clears a validator; strangers and the zero address are refused', async () => {
+  assert.equal(await w.read(account, 'AgentAccount', 'trustsValidator', [addr.validator]), false);
+  const r = await w.ok(w.send(K.owner, account, 'AgentAccount', 'setTrustedValidator', [addr.validator, true]));
+  assert.deepEqual(w.ev(r, 'ValidatorTrustSet')[0].args, { validator: addr.validator, trusted: true });
+  assert.equal(await w.read(account, 'AgentAccount', 'trustsValidator', [addr.validator]), true);
+  assert.equal(await w.read(account, 'AgentAccount', 'trustsValidator', [addr.carol]), false);
+  await w.reverts(w.send(K.stranger, account, 'AgentAccount', 'setTrustedValidator', [addr.stranger, true], { allowRevert: true }), 'NotOwner');
+  await w.reverts(w.send(K.owner, account, 'AgentAccount', 'setTrustedValidator', [ZERO, true], { allowRevert: true }), 'ZeroAddress');
+  const off = await w.ok(w.send(K.owner, account, 'AgentAccount', 'setTrustedValidator', [addr.validator, false]));
+  assert.equal(w.ev(off, 'ValidatorTrustSet')[0].args.trusted, false);
+  assert.equal(await w.read(account, 'AgentAccount', 'trustsValidator', [addr.validator]), false);
+});
+
+test('a session key cannot change the trust list, even with the account itself on its allowlist', async () => {
+  const s = await grant({ allow: [account] });
+  const data = encodeFunctionData({ abi: w.art.AgentAccount.abi, functionName: 'setTrustedValidator', args: [addr.carol, true] });
+  const r = await w.reverts(act(s, { kind: KIND_CALL, target: account, amount: 0n, data }), 'CallFailed');
+  // the call reaches setTrustedValidator with msg.sender = the account, not the owner
+  assert.equal(decodeErrorResult({ abi: w.art.AgentAccount.abi, data: r.error.args[0] }).errorName, 'NotOwner');
+  assert.equal(await w.read(account, 'AgentAccount', 'trustsValidator', [addr.carol]), false);
+  // and the same for the owner's own execute
+  const viaExec = encodeFunctionData({ abi: w.art.AgentAccount.abi, functionName: 'execute', args: [account, 0n, data] });
+  const r2 = await w.reverts(act(s, { kind: KIND_CALL, target: account, amount: 0n, data: viaExec }), 'CallFailed');
+  assert.equal(decodeErrorResult({ abi: w.art.AgentAccount.abi, data: r2.error.args[0] }).errorName, 'NotOwner');
+  assert.equal(await w.read(account, 'AgentAccount', 'trustsValidator', [addr.carol]), false);
 });
 
 test('owner execute: runs any call, refuses strangers, bubbles a failing call', async () => {

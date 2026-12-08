@@ -2,8 +2,10 @@
 // is pinned on both sides and each compound condition has a case where only one side is true.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { verifyDeliverable, terms, coverage, utf8, bytesEqual, joinSpans, locate, MAX_DOCS, MAX_CLAIMS, DEFAULT_MIN_COVERAGE, TAG } from '../sdk/verify.mjs';
-import { readAnswer, sentences } from '../sdk/reader.mjs';
+import { readFileSync } from 'node:fs';
+import { verifyDeliverable, terms, coverage, utf8, bytesEqual, joinSpans, locate, sentences, isWholeSentence, RULES, NOT_PROVEN, MAX_DOCS, MAX_CLAIMS, DEFAULT_MIN_COVERAGE, TAG } from '../sdk/verify.mjs';
+import * as reader from '../sdk/reader.mjs';
+const { readAnswer } = reader;
 import { checkSessionAction, screenInjection, KIND_CALL, KIND_TRANSFER } from '../sdk/policy.mjs';
 
 const DOC = 'Fees are due in thirty days. The agentURI MUST resolve to the registration file. Late fees apply.';
@@ -19,6 +21,7 @@ test('a copied sentence that covers the question passes at 100', () => {
   assert.equal(r.pass, true);
   assert.equal(r.claims[0].quote, 'The agentURI MUST resolve to the registration file.');
   assert.equal(r.coverage, 1);
+  assert.equal(r.reason, "every claimed span is a whole sentence copied word for word from its source, and the answer holds 100% of the question's key terms");
 });
 
 test('one reworded word fails the verbatim rule, and shows what the citation really says', () => {
@@ -48,11 +51,16 @@ test('a claim may end exactly at the end of its document, and start at byte 0', 
 });
 
 test('offsets are UTF-8 bytes, matching the chain', () => {
-  const doc = 'Café policy: refunds within fourteen days.';
-  const p = 'refunds within fourteen days.';
+  const doc = 'Café rules are posted here. Refunds within fourteen days.';
+  const p = 'Refunds within fourteen days.';
   const loc = locate(doc, p);
   assert.equal(loc.start, doc.indexOf(p) + 1); // é is two bytes
   assert.equal(verifyDeliverable({ question: 'refunds within how many days?', sources: [doc], deliverable: { answer: p, claims: [{ doc: 0, ...loc }] } }).verdict, 'PASS');
+  // the same sentence cited by CHARACTER offsets is one byte early at both ends: not a whole sentence
+  const chars = { doc: 0, start: doc.indexOf(p), end: doc.indexOf(p) + p.length };
+  const r = verifyDeliverable({ question: 'refunds within how many days?', sources: [doc], deliverable: { answer: ' Refunds within fourteen days', claims: [chars] } });
+  assert.equal(r.verdict, 'FAIL');
+  assert.match(r.reason, /^claim 0: not a whole sentence/);
 });
 
 // ── verify: refusal and structure ───────────────────────────────────────────
@@ -116,6 +124,135 @@ test('malformed input never throws, fails closed, and says which part is wrong',
     assert.equal(r.response, 0);
     assert.equal(r.reason, reason);
   }
+});
+
+// ── verify: whole sentences (the verifier's judgement) ──────────────────────
+// The sealed case from a judge's review: before this rule, copying only the question's keywords out of a
+// sentence scored PASS 100 (coverage 0.667). It must FAIL, and the honest whole sentence must still PASS.
+const RSRC = ['The refund window is 30 days from delivery. Returns need a receipt.', 'Shipping takes five working days.'];
+const RQ = 'How long is the refund window?';
+const rv = (answer, claims, sources = RSRC, question = RQ) => verifyDeliverable({ question, sources, deliverable: { answer, claims } });
+
+test('SEALED: an answer that copies only the question\'s keywords out of a sentence FAILS', () => {
+  const r = rv('refund window', [{ doc: 0, start: 4, end: 17 }]);
+  assert.equal(r.verdict, 'FAIL');
+  assert.equal(r.response, 0);
+  assert.equal(r.pass, false);
+  assert.equal(r.reason, 'claim 0: not a whole sentence: a claim must start where a sentence of source 0 starts and end where it ends');
+  assert.equal(r.claims[0].quote, 'refund window');
+  assert.equal(coverage(RQ, 'refund window'), 2 / 3); // it clears the keyword bar: only the sentence rule stops it
+  const honest = readAnswer(RQ, RSRC);
+  assert.equal(honest.answer, 'The refund window is 30 days from delivery.');
+  assert.deepEqual(honest.claims, [{ doc: 0, start: 0, end: 43 }]);
+  assert.equal(rv(honest.answer, honest.claims).verdict, 'PASS');
+});
+
+test('a span one byte short of a sentence end, or one byte past it, is not a whole sentence', () => {
+  assert.equal(rv('The refund window is 30 days from delivery.', [{ doc: 0, start: 0, end: 43 }]).verdict, 'PASS');
+  const short = rv('The refund window is 30 days from delivery', [{ doc: 0, start: 0, end: 42 }]);
+  assert.match(short.reason, /^claim 0: not a whole sentence/);
+  const long = rv('The refund window is 30 days from delivery. ', [{ doc: 0, start: 0, end: 44 }]);
+  assert.match(long.reason, /^claim 0: not a whole sentence/);
+});
+
+test('a span starting mid-sentence, or one byte before a sentence starts, is not a whole sentence', () => {
+  assert.match(rv('refund window is 30 days from delivery.', [{ doc: 0, start: 4, end: 43 }]).reason, /^claim 0: not a whole sentence/);
+  assert.match(rv('he refund window is 30 days from delivery.', [{ doc: 0, start: 1, end: 43 }]).reason, /^claim 0: not a whole sentence/);
+  // the second sentence starts at byte 44; byte 43 is the space before it
+  const q = 'Do returns need a receipt?';
+  assert.equal(rv('Returns need a receipt.', [{ doc: 0, start: 44, end: 67 }], RSRC, q).verdict, 'PASS');
+  assert.match(rv(' Returns need a receipt.', [{ doc: 0, start: 43, end: 67 }], RSRC, q).reason, /^claim 0: not a whole sentence/);
+});
+
+test('two whole sentences pass, in one source or across two; two sentences cited as one span do not', () => {
+  const both = 'The refund window is 30 days from delivery. Returns need a receipt.';
+  const q = 'refund window receipt';
+  assert.equal(rv(both, [{ doc: 0, start: 0, end: 43 }, { doc: 0, start: 44, end: 67 }], RSRC, q).verdict, 'PASS');
+  assert.match(rv(both, [{ doc: 0, start: 0, end: 67 }], RSRC, q).reason, /^claim 0: not a whole sentence/);
+  const across = 'The refund window is 30 days from delivery. Shipping takes five working days.';
+  assert.equal(rv(across, [{ doc: 0, start: 0, end: 43 }, { doc: 1, start: 0, end: 33 }], RSRC, 'refund shipping days').verdict, 'PASS');
+  // every claim is checked, not just the first: a whole sentence then a fragment fails on claim 1
+  const r = rv('The refund window is 30 days from delivery. Returns need', [{ doc: 0, start: 0, end: 43 }, { doc: 0, start: 44, end: 56 }], RSRC, q);
+  assert.equal(r.reason, 'claim 1: not a whole sentence: a claim must start where a sentence of source 0 starts and end where it ends');
+  const r2 = rv('Shipping takes five The refund window is 30 days from delivery.', [{ doc: 1, start: 0, end: 19 }, { doc: 0, start: 0, end: 43 }], RSRC, 'refund shipping days');
+  assert.equal(r2.reason, 'claim 0: not a whole sentence: a claim must start where a sentence of source 1 starts and end where it ends');
+});
+
+test('a sentence at the very start and the very end of a document is whole, with or without a stop', () => {
+  const doc = 'Refunds take thirty days. The courier calls ahead. Ask the desk about refunds';
+  const first = 'Refunds take thirty days.';
+  const last = 'Ask the desk about refunds';
+  assert.equal(utf8(doc).length, 77);
+  assert.equal(rv(first, [{ doc: 0, start: 0, end: 25 }], [doc], 'refunds').verdict, 'PASS');
+  assert.equal(rv(last, [{ doc: 0, start: 51, end: 77 }], [doc], 'refunds').verdict, 'PASS');
+  assert.match(rv('Ask the desk about refund', [{ doc: 0, start: 51, end: 76 }], [doc], 'refund').reason, /^claim 0: not a whole sentence/);
+  const stopped = 'Late fees apply to every invoice.';
+  assert.equal(rv(stopped, [{ doc: 0, start: 0, end: 33 }], [stopped], 'late fees').verdict, 'PASS');
+});
+
+test('markers and fragments: the span is the trimmed sentence, and a fragment under 12 characters is not one', () => {
+  const doc = '* A bullet that is long enough.\nLate fees.';
+  assert.equal(rv('A bullet that is long enough.', [{ doc: 0, start: 2, end: 31 }], [doc], 'bullet long').verdict, 'PASS');
+  assert.match(rv('* A bullet that is long enough.', [{ doc: 0, start: 0, end: 31 }], [doc], 'bullet long').reason, /^claim 0: not a whole sentence/);
+  assert.match(rv('Late fees.', [{ doc: 0, start: 32, end: 42 }], [doc], 'late fees').reason, /^claim 0: not a whole sentence/);
+});
+
+test('isWholeSentence needs both ends to match the same sentence, and refuses non-text', () => {
+  const doc = RSRC[0];
+  assert.equal(isWholeSentence(doc, 0, 43), true);
+  assert.equal(isWholeSentence(doc, 44, 67), true);
+  assert.equal(isWholeSentence(doc, 0, 67), false);
+  assert.equal(isWholeSentence(doc, 0, 42), false);
+  assert.equal(isWholeSentence(doc, 1, 43), false);
+  assert.equal(isWholeSentence(doc, 44, 43), false);
+  assert.equal(isWholeSentence(7, 0, 43), false);
+});
+
+test('a reworded fragment is reported as not verbatim first: the chain rule is checked before the sentence rule', () => {
+  const r = rv('refund period', [{ doc: 0, start: 4, end: 17 }]);
+  assert.match(r.reason, /^not verbatim/);
+  assert.equal(r.rebuilt, 'refund window');
+});
+
+// ── every honest copy-only answer still passes ─────────────────────────────
+test('the reader\'s answers on the repo fixture pass, and the recorded runs\' deliverables keep their verdicts', () => {
+  const job = JSON.parse(readFileSync('fixtures/job.json', 'utf8'));
+  const sources = job.sources.map((x) => x.text);
+  for (const q of [job.question, job.question2]) {
+    const d = readAnswer(q, sources);
+    assert.ok(d.claims.length > 0, q);
+    assert.equal(verifyDeliverable({ question: q, sources, deliverable: d }).verdict, 'PASS', q);
+  }
+  // every sentence the reader could ever copy from the fixture is accepted as whole
+  let n = 0;
+  for (const [i, doc] of sources.entries()) {
+    for (const s of sentences(doc)) {
+      assert.equal(isWholeSentence(doc, s.start, s.end), true);
+      assert.equal(verifyDeliverable({ question: s.text, sources, deliverable: { answer: s.text, claims: [{ doc: i, start: s.start, end: s.end }] } }).verdict, 'PASS', s.text);
+      n += 1;
+    }
+  }
+  assert.ok(n > 20, `only ${n} sentences`);
+  for (const f of ['runs/local.json', 'runs/aevum.json']) {
+    const { job1, job2 } = JSON.parse(readFileSync(f, 'utf8')).deliverables;
+    const v1 = verifyDeliverable({ question: job1.question, sources, deliverable: job1 });
+    assert.equal(v1.verdict, 'PASS', f);
+    assert.equal(v1.verdict, job1.verdict.verdict, f);
+    const v2 = verifyDeliverable({ question: job2.question, sources, deliverable: job2 });
+    assert.equal(v2.verdict, 'FAIL', f);
+    assert.equal(v2.reason, job2.verdict.reason, f);
+  }
+});
+
+// ── the rules in plain words ────────────────────────────────────────────────
+test('each rule has one plain line, and the chain flag says which half the chain re-runs', () => {
+  assert.deepEqual(RULES.map((r) => [r.id, r.chain]), [['claimed', true], ['in-range', true], ['verbatim', true], ['whole-sentence', false], ['on-question', false]]);
+  assert.equal(RULES[3].text, 'every claimed span is a whole sentence copied from the source');
+  assert.equal(RULES[4].text, "at least half the question's key terms appear in the answer");
+  assert.equal(RULES[1].text, `every claimed span sits inside its source, at most ${MAX_CLAIMS} spans from at most ${MAX_DOCS} sources`);
+  for (const r of RULES) assert.ok(r.text.length > 20 && !r.text.includes('\n'), r.id);
+  assert.match(NOT_PROVEN, /not a check that the answer is right/);
+  assert.equal(DEFAULT_MIN_COVERAGE, 0.5); // "at least half" is this bar
 });
 
 // ── verify: on-question (the verifier's judgement) ──────────────────────────
@@ -198,6 +335,10 @@ test('reader refuses when nothing shares a term, or the question has none, and n
   assert.deepEqual(readAnswer(Q, 'not a list'), { answer: '', claims: [], score: 0 });
   assert.deepEqual(readAnswer(Q, { length: 1, 0: DOC }), { answer: '', claims: [], score: 0 });
   assert.deepEqual(readAnswer(Q, [{ toString() { throw new Error('x'); } }]), { answer: '', claims: [], score: 0 });
+});
+
+test('the reader takes its sentence rule from the verifier and does not export one of its own', () => {
+  assert.equal(reader.sentences, undefined);
 });
 
 test('sentences trim markers and whitespace off the span, skip fragments, and keep byte offsets', () => {

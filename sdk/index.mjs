@@ -6,7 +6,8 @@
 //                          session key and the ERC-8004 agent wallet, the ERC-8004 registration file,
 //                          and the Aevum testnet network config.
 
-import { keccak256, encodeAbiParameters, stringToBytes, toHex } from 'viem';
+import { keccak256, encodeAbiParameters, stringToBytes, stringToHex, toHex } from 'viem';
+import { TAG } from './verify.mjs';
 
 export * from './verify.mjs';
 export * from './reader.mjs';
@@ -37,9 +38,26 @@ const CLAIMS = {
 export const docHash = (text) => keccak256(stringToBytes(text));
 export const questionHash = (question) => keccak256(stringToBytes(question));
 
+export const docHashes = (texts) => texts.map(docHash);
+
 // FulfilmentGate: keccak256(abi.encode(bytes32[] docHashes))
 export function sourcesRoot(texts) {
-  return keccak256(encodeAbiParameters([{ type: 'bytes32[]' }], [texts.map(docHash)]));
+  return keccak256(encodeAbiParameters([{ type: 'bytes32[]' }], [docHashes(texts)]));
+}
+
+// The arguments of FulfilmentGate.release(jobId, hashes, docs, answer, claims). Every committed document is
+// named by its hash (that rebuilds sourcesRoot); only the documents a claim cites are sent in full, the rest
+// as empty bytes, so an uncited document never goes on-chain. { all: true } sends every document in full
+// (still accepted by the gate; used only to measure what citing saves).
+export function releaseArgs(jobId, texts, answer, claims, { all = false } = {}) {
+  const cited = new Set(claims.map((c) => Number(c.doc)));
+  return [
+    BigInt(jobId),
+    docHashes(texts),
+    texts.map((t, i) => (all || cited.has(i) ? stringToHex(t) : '0x')),
+    stringToHex(answer),
+    claims.map((c) => ({ doc: c.doc, start: c.start, end: c.end })),
+  ];
 }
 
 // FulfilmentGate.deliverableHashOf: keccak256(abi.encode(questionHash, keccak256(answer), claims))
@@ -62,9 +80,16 @@ export function requestHash(chainId, gate, jobId, dHash) {
   );
 }
 
-// The verifier's report, hashed into the Validation Registry as responseHash.
+// A hash of the verifier's report (its full text goes in responseURI).
 export function reportHash(report) {
   return keccak256(stringToBytes(JSON.stringify(report)));
+}
+
+// The arguments of ValidationRegistry.validationResponse for a verdict on a gate deliverable. responseHash is
+// the deliverable hash itself, PASS or FAIL: the gate counts a verdict only when it names the deliverable it
+// judged, so a request nobody has answered (responseHash 0) can never release or refund.
+export function verdictArgs({ requestHash: rHash, response, report, deliverableHash: dHash }) {
+  return [rHash, response, dataURI(report), dHash, TAG];
 }
 
 export function sessionActionTypedData({ chainId, account, kind, target, amount, data = '0x', nonce, deadline }) {

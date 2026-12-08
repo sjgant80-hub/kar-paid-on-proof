@@ -5,6 +5,12 @@ pragma solidity 0.8.24;
 // SESSION KEY, and the chain enforces what that key may do: a spend cap, an expiry, and a recipient
 // allowlist. The agent signs a typed action; anyone may relay it (the agent needs no gas). A prompt
 // injection that makes the agent sign "pay 0xBad 10,000" is refused here, on-chain, whatever the model did.
+//
+// The owner also keeps a TRUST LIST of validators. The FulfilmentGate asks a contract buyer whether it trusts a
+// listing's validator before it escrows anything (trustsValidator), so a key that is tricked or stolen cannot buy
+// a job whose validator the worker picked for itself (for example its own address) and have it signed off.
+// Only the owner can change the list: a session key's call to this account arrives with msg.sender = this
+// account, not the owner, so onlyOwner refuses it.
 
 interface IERC20A {
     function transfer(address to, uint256 amount) external returns (bool);
@@ -33,11 +39,13 @@ contract AgentAccount {
     address public immutable token;
     mapping(address => Session) public sessions;
     mapping(address => mapping(address => bool)) private _allowed;
+    mapping(address => bool) public trustsValidator;
 
     event SessionGranted(address indexed key, uint256 cap, uint64 expiry, address[] recipients);
     event SessionRevoked(address indexed key);
     event SessionSpent(address indexed key, uint8 kind, address indexed target, uint256 amount, uint256 spentTotal, uint64 nonce);
     event OwnerExecuted(address indexed target, uint256 value, bytes32 dataHash);
+    event ValidatorTrustSet(address indexed validator, bool trusted);
 
     error NotOwner();
     error ZeroAddress();
@@ -82,6 +90,13 @@ contract AgentAccount {
     function revokeSession(address key) external onlyOwner {
         sessions[key].active = false;
         emit SessionRevoked(key);
+    }
+
+    // The validators whose verdict this account will pay on. Read by the FulfilmentGate at openJob.
+    function setTrustedValidator(address validator, bool trusted) external onlyOwner {
+        if (validator == address(0)) revert ZeroAddress();
+        trustsValidator[validator] = trusted;
+        emit ValidatorTrustSet(validator, trusted);
     }
 
     function execute(address target, uint256 value, bytes calldata data) external onlyOwner returns (bytes memory) {

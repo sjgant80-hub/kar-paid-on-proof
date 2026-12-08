@@ -1,6 +1,10 @@
 // aevum-go.mjs — the whole testnet path in one command, so nothing is done by hand when the test gas lands:
 //   1. the deployer holds enough test gas and tUSD8 (else stop: exit 3, nothing sent)
-//   2. the read-only dry run (re-run only if the deployer's nonce moved since the committed one)
+//   1b. an earlier testnet record is kept as history before anything overwrites it (runs/aevum.json ->
+//       runs/aevum-<day it started>.json, with its verify and dry-run receipts; never overwrites an archive)
+//   2. the read-only dry run (re-run only if the deployer's nonce moved since the committed one). The five
+//      addresses are predicted from the deployer's CURRENT nonce read from the chain, so a second deployment
+//      from the same deployer is predicted where it will land, not at nonce 0
 //   3. node flow.mjs --network aevum           -> runs/aevum.json + runs/index.json (a failed run keeps its partial trail)
 //   4. every hash re-read from Aevum's receipts -> receipts/aevum-verify.json (mismatches listed, never dropped)
 //   5. CLAIMS.md P12 + results table, README addresses, written from those files
@@ -21,6 +25,7 @@ import { verifyOnExplorer } from '../lib/explorer-verify.mjs';
 import { loadArtifacts } from '../lib/setup.mjs';
 import { fillClaims, fillReadme, standIn } from '../lib/record-fill.mjs';
 import { buildPage, loadPageData } from './build-page.mjs';
+import { archivePrevious } from '../lib/archive.mjs';
 
 export const MIN_TQDAY = 0.1; // 0.04 goes to the worker and validator as gas; deploys + ~25 calls ≈ 0.015 at ~1.2 gwei
 export const MIN_TUSD8 = 2; // the session cap: two jobs at 1.00
@@ -53,7 +58,17 @@ if (rehearse) {
   const say = (ok, what) => { report.steps.push({ ok, what }); console.log(`${ok ? '✓' : '✗'} ${what}`); };
   const dry = existsSync('receipts/aevum-dryrun.json') ? readJSON('receipts/aevum-dryrun.json') : null;
   const deployer = principalAddress() || dry?.deployer || null;
+  // the earlier testnet record is archived before the dry run below rewrites receipts/aevum-dryrun.json
+  const arch = archivePrevious();
+  say(arch.files.every((f) => existsSync(f.to)), arch.started
+    ? `the earlier testnet run (started ${arch.started}) is kept as history: ${arch.files.map((f) => `${f.to.replace(/\\/g, '/')} (${f.action})`).join(', ')}`
+    : 'no earlier testnet run to archive');
   say(node(['tools/aevum-dryrun.mjs', ...(deployer ? ['--deployer', deployer] : [])]) === 0, 'read-only dry run on Aevum: every contract deploys in simulation');
+  if (deployer) {
+    const fresh = readJSON('receipts/aevum-dryrun.json');
+    const now = await pub.getTransactionCount({ address: getAddress(deployer) });
+    say(fresh.deployerNonce === now && fresh.predicted, `addresses predicted from the deployer's current nonce on the chain (${fresh.deployerNonce}), not from nonce 0: a second deployment lands at ${fresh.predicted?.AgentIdentityRegistry} first`);
+  }
   // the receipt checker against Aevum's live node: one real transaction from the newest block must match,
   // and a hash that does not exist must be reported as missing
   let head = await pub.getBlock({ blockTag: 'latest', includeTransactions: true });
@@ -100,6 +115,13 @@ if (b.gas < MIN_TQDAY || b.usd < MIN_TUSD8) {
   console.error(`NOT FUNDED: needs at least ${MIN_TQDAY} tQDAY and ${MIN_TUSD8} tUSD8. Nothing was sent.`);
   process.exit(3);
 }
+// keep the earlier testnet record (and its receipts) before the dry run and the flow overwrite them
+const arch = archivePrevious();
+for (const f of arch.files) console.log(`kept as history: ${f.from} -> ${f.to} (${f.action})`);
+if (arch.files.some((f) => !existsSync(f.to))) {
+  console.error('could not archive the earlier testnet record: not sending anything');
+  process.exit(1);
+}
 let dry = existsSync('receipts/aevum-dryrun.json') ? readJSON('receipts/aevum-dryrun.json') : null;
 const nonce = await pub.getTransactionCount({ address: P });
 if (!dry || !dry.deployer || getAddress(dry.deployer) !== getAddress(P) || dry.deployerNonce !== nonce) {
@@ -109,6 +131,11 @@ if (!dry || !dry.deployer || getAddress(dry.deployer) !== getAddress(P) || dry.d
   }
   dry = readJSON('receipts/aevum-dryrun.json');
 }
+if (dry.deployerNonce !== nonce || !dry.predicted) {
+  console.error(`the dry run predicted from nonce ${dry.deployerNonce}, the chain says ${nonce}: not sending anything`);
+  process.exit(1);
+}
+console.log(`deployer nonce ${nonce}: the five contracts are predicted at ${Object.values(dry.predicted).join(', ')}`);
 if (node(['flow.mjs', '--network', 'aevum']) !== 0) {
   console.error('THE TESTNET RUN FAILED. Its partial trail (if any) is in runs/aevum-failed-*.json; keep it in the record.');
   process.exit(1);
@@ -137,6 +164,10 @@ console.log(`re-read from Aevum: ${verify.matched}/${verify.total} match${verify
 writeFileSync('CLAIMS.md', fillClaims(readFileSync('CLAIMS.md', 'utf8'), trail, verify));
 writeFileSync('README.md', fillReadme(readFileSync('README.md', 'utf8'), trail, verify));
 writeFileSync('index.html', buildPage());
+// the submission text is generated from the same record, so it can never describe an earlier run
+const { writeSubmission } = await import('./fill-submission.mjs');
+console.log(writeSubmission());
 const parity = node(['tools/page-parity.mjs']);
-console.log(`\n${verify.ok && parity === 0 ? 'DONE' : 'DONE WITH PROBLEMS (see above)'}: review, then commit runs/aevum.json runs/index.json receipts/aevum-dryrun.json receipts/aevum-verify.json CLAIMS.md README.md index.html`);
+const kept = arch.files.map((f) => f.to.replace(/\\/g, '/') + ' ').join('');
+console.log(`\n${verify.ok && parity === 0 ? 'DONE' : 'DONE WITH PROBLEMS (see above)'}: review, then commit ${kept}runs/aevum.json runs/index.json receipts/aevum-dryrun.json receipts/aevum-verify.json CLAIMS.md README.md index.html docs/SUBMISSION.md`);
 process.exit(verify.ok && parity === 0 ? 0 : 1);
