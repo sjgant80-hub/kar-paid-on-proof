@@ -3,7 +3,7 @@
 // the re-check replays refusals against the exact bytes the record keeps, and every figure is the record's own.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { toFunctionSelector, encodeErrorResult, parseAbi } from 'viem';
 import {
   runView, guarantee, leadText, explorerShows, explorerPromise, trustedVerifierRisk, workerRefusal, trustRefusal, injCard, curlExpect,
@@ -12,7 +12,13 @@ import {
 import { standIn } from '../lib/record-fill.mjs';
 import { loadFacts, buildPage, loadPageData } from '../tools/build-page.mjs';
 
-const aevum = JSON.parse(readFileSync('runs/aevum.json', 'utf8'));
+// most tests here take a record that predates the worker check and make its successor with nextRecord(): when the
+// committed record already has that check, the newest earlier run kept in runs/ plays the older record, and the
+// committed one is checked as it is at the end of this file
+const current = JSON.parse(readFileSync('runs/aevum.json', 'utf8'));
+const hasWorkerCheck = (t) => t.steps.some((s) => /WorkerNotTrusted/.test(JSON.stringify(s.error || '')));
+const earlier = readdirSync('runs').filter((f) => /^aevum-.+\.json$/.test(f)).sort().reverse().map((f) => JSON.parse(readFileSync(`runs/${f}`, 'utf8'))).find((t) => !hasWorkerCheck(t));
+const aevum = hasWorkerCheck(current) && earlier ? earlier : current;
 const local = JSON.parse(readFileSync('runs/local.json', 'utf8'));
 const facts = loadFacts();
 
@@ -192,4 +198,36 @@ test('an attacker identity in the record gets its own column and role row; older
   assert.match(v.states, /Attacker identity/);
   assert.match(v.roles, /Attacker identity/);
   assert.equal(recheckPlan(t).balances.length, t.states.length * 6);
+});
+
+// ── what the explorer was seen to show (tools/explorer-decodes.mjs) ───────────────────────────────────────────────
+test('a refusal the explorer was seen to name is named directly, with the day it was read; a different name is said', () => {
+  const s = current.steps.find((x) => x.status === 'reverted');
+  const name = (s.error || {}).name;
+  const f = { ...facts, explorer: { [s.hash.toLowerCase()]: name }, explorerAt: '2026-12-08T15:48:10.490Z' };
+  assert.deepEqual([explorerShows(s, f).kind, explorerShows(s, f).measured], ['direct', true]);
+  const other = explorerShows(s, { ...f, explorer: { [s.hash.toLowerCase()]: 'CallFailed' } });
+  assert.equal(other.kind, 'raw');
+  assert.match(other.html, /the explorer shows it as <code>CallFailed<\/code>, read from its own API/);
+  const all = Object.fromEntries(current.steps.filter((x) => x.status === 'reverted').map((x) => [x.hash.toLowerCase(), (x.error || {}).name]));
+  assert.match(explorerPromise(current, { ...facts, explorer: all, explorerAt: '2026-12-08T15:48:10.490Z' }), /for each red one it names the refusal itself \(the contract's error and its arguments\) \(read from the explorer's own API on 2026-12-08\)/);
+  assert.doesNotMatch(explorerPromise(current, { ...facts, explorer: {}, explorerAt: undefined }), /read from the explorer's own API/, 'no measurement, no claim of one');
+});
+
+test('the committed record, as it is: every refusal it holds is on the page, and the worker check is shown refused when the record has it', () => {
+  const v = runView(current, { facts: loadFacts() });
+  for (const s of current.steps.filter((x) => x.status === 'reverted')) assert.ok(v.heroProof.includes(s.hash), s.label);
+  if (hasWorkerCheck(current)) { const r = trustedVerifierRisk(current, loadFacts()); assert.ok(r.includes('Refused on-chain') && r.includes('<code>WorkerNotTrusted</code>'), r); }
+});
+
+test('explorer-decodes reads the error name from the explorer\'s decoded revert reason, and never throws', async () => {
+  const { nameOf, decodes } = await import('../tools/explorer-decodes.mjs');
+  assert.equal(nameOf({ method_call: 'WorkerNotTrusted(uint256 workerAgentId)' }), 'WorkerNotTrusted');
+  assert.equal(nameOf({ method_call: 'SessionNotActive()' }), 'SessionNotActive');
+  for (const bad of [null, undefined, {}, { method_call: 42 }, { method_call: '(x)' }, 'text', { raw: '0xff' }]) assert.equal(nameOf(bad), null, JSON.stringify(bad));
+  const t = { explorer: 'https://x.test', steps: [{ status: 'reverted', hash: '0xAB' }, { status: 'success', hash: '0xcd' }, { status: 'reverted', hash: '0xEF' }] };
+  const seen = [];
+  const d = await decodes(t, async (u) => { seen.push(u); if (u.endsWith('0xEF')) throw new Error('down'); return { revert_reason: { method_call: 'OverCap(uint256 a, uint256 b)' } }; });
+  assert.deepEqual(d, { '0xab': 'OverCap', '0xef': null });
+  assert.deepEqual(seen, ['https://x.test/api/v2/transactions/0xAB', 'https://x.test/api/v2/transactions/0xEF']);
 });

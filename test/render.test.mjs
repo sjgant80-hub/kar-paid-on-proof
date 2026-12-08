@@ -164,7 +164,7 @@ test('esc escapes every HTML-significant character', () => {
 });
 
 // ── what the judges asked for ────────────────────────────────────────────────
-import { docdecBoard, contractFacts, calldataNote, trustNote, recheckPlan, receiptDiffs, balanceDiff, balanceOfData, refusalReason, rolesView, tokenAmount, units2, human6, errOf } from '../page/render.mjs';
+import { docdecBoard, contractFacts, calldataNote, trustNote, recheckPlan, receiptDiffs, balanceDiff, balanceOfData, refusalReason, rolesView, tokenAmount, units2, human6, errOf, parties } from '../page/render.mjs';
 const aevum = JSON.parse(readFileSync('runs/aevum.json', 'utf8'));
 const art = (n) => JSON.parse(readFileSync(`artifacts/${n}.json`, 'utf8')).abi;
 // a record as the next run will look: a third injection refused by the trusted-validator check
@@ -271,11 +271,11 @@ test('the calldata caveat and the trust note read true for whichever record and 
   assert.match(v.ctoLine, /keep caps small/);
   assert.match(v.faqStolen, /keep caps small/);
   assert.match(v.riskValidator, /a worker can name itself/);
-  assert.match(runView(withTrust(first), { facts: next }).ctoLine, /a job whose validator the owner trusts/);
+  assert.match(runView(withTrust(first), { facts: next }).ctoLine, /a job whose validator (?:and worker )?the owner trusts/);
   if (trustNote(aevum, now).includes('ValidatorNotTrusted')) {
     assert.match(calldataNote(aevum, now), /only the documents the answer cites go on-chain in full/);
     assert.match(trustNote(aevum, now), /refused on-chain \(<code>ValidatorNotTrusted<\/code>/);
-    assert.match(runView(aevum, { facts: now }).ctoLine, /a job whose validator the owner trusts/);
+    assert.match(runView(aevum, { facts: now }).ctoLine, /a job whose validator (?:and worker )?the owner trusts/);
   }
 });
 
@@ -327,7 +327,7 @@ test('malformed claims get a plain message with the shape to use: unreadable JSO
 test('the re-check plan covers every hash and every balance cell, and the comparisons catch each kind of drift', () => {
   const plan = recheckPlan(aevum);
   assert.equal(plan.receipts.length, aevum.steps.length);
-  assert.equal(plan.balances.length, aevum.states.length * 5);
+  assert.equal(plan.balances.length, aevum.states.length * parties(aevum).length, 'one cell per party the record snapshots (an attacker identity adds a column)');
   assert.equal(recheckPlan(local), null, 'a local run has nothing on Aevum to re-check');
   const s = aevum.steps.find((x) => x.contract);
   const e = plan.receipts.find((x) => x.hash === s.hash);

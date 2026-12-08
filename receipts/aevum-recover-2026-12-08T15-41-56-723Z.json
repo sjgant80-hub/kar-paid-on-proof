@@ -1,0 +1,56 @@
+{
+ "at": "2026-12-08T15:41:56.723Z",
+ "network": "aevum",
+ "chainId": 44005,
+ "principal": "0x622bfb7Ff057cE06DC50f38715d8Dd8291cdfCfa",
+ "token": "0x456569838f1d43009A91ebA4263147Afd7233483",
+ "plan": [
+  {
+   "account": "0x58401020d340389A1A6aA6bB288F68826a4112d1",
+   "files": [
+    "runs/aevum-2026-12-08.json"
+   ],
+   "owner": "0x622bfb7Ff057cE06DC50f38715d8Dd8291cdfCfa",
+   "balance": "1.00",
+   "action": "recover",
+   "why": "move 1.00 tUSD8 back to the principal with the owner's execute"
+  },
+  {
+   "account": "0xA8424DcF9C31a627284f1332be94d645E69b397E",
+   "files": [
+    "runs/aevum.json"
+   ],
+   "owner": "0x622bfb7Ff057cE06DC50f38715d8Dd8291cdfCfa",
+   "balance": "1.00",
+   "action": "recover",
+   "why": "move 1.00 tUSD8 back to the principal with the owner's execute"
+  }
+ ],
+ "results": [
+  {
+   "account": "0x58401020d340389A1A6aA6bB288F68826a4112d1",
+   "action": "recovered",
+   "amount": "1.00",
+   "hash": "0x4cbf53275bcacb19cd87b736a07afb2572c99da07cea5ce054094d626e7480a5",
+   "block": 5207799,
+   "status": "success",
+   "accountAfter": "0.00",
+   "principalBefore": "1.00",
+   "principalAfter": "2.00",
+   "ok": true
+  },
+  {
+   "account": "0xA8424DcF9C31a627284f1332be94d645E69b397E",
+   "action": "recovered",
+   "amount": "1.00",
+   "hash": "0xf74b183571cf1eb657076fa623324d06aa87ffb3934627e83bb25ca7c0381870",
+   "block": 5207804,
+   "status": "success",
+   "accountAfter": "0.00",
+   "principalBefore": "2.00",
+   "principalAfter": "3.00",
+   "ok": true
+  }
+ ],
+ "ok": true
+}

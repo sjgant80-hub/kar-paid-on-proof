@@ -51,8 +51,8 @@ function stubChain(t, tweak = {}) {
   // account's CallFailed, as the record keeps it under error.via with the inner revert bytes
   const encode = (e) => (e.via && e.via.name === 'CallFailed' ? encodeErrorResult({ abi: acct, errorName: 'CallFailed', args: e.via.args })
     : e.name === 'NotValidated' ? encodeErrorResult({ abi: gate, errorName: e.name, args: e.args.map(Number) })
-    : encodeErrorResult({ abi: acct, errorName: e.name, args: e.name === 'OverCap' ? e.args.map(BigInt) : e.args }));
-  const party = { [t.roles.principal.toLowerCase()]: 'principal', [t.contracts.AgentAccount.toLowerCase()]: 'agentAccount', [t.contracts.FulfilmentGate.toLowerCase()]: 'gate', [t.roles.worker.toLowerCase()]: 'worker', [t.roles.attacker.toLowerCase()]: 'attacker' };
+    : encodeErrorResult({ abi: [acct, gate].find((a) => a.some((x) => x.type === 'error' && x.name === e.name)) || acct, errorName: e.name, args: e.name === 'OverCap' ? e.args.map(BigInt) : e.name === 'WorkerNotTrusted' ? e.args.map(BigInt) : e.args }));
+  const party = { [t.roles.principal.toLowerCase()]: 'principal', [t.contracts.AgentAccount.toLowerCase()]: 'agentAccount', [t.contracts.FulfilmentGate.toLowerCase()]: 'gate', [t.roles.worker.toLowerCase()]: 'worker', [t.roles.attacker.toLowerCase()]: 'attacker', ...(t.roles.attackerAgent ? { [t.roles.attackerAgent.toLowerCase()]: 'attackerAgent' } : {}) };
   return async (method, params) => {
     if (tweak.down) throw new Error('fetch failed');
     if (method === 'eth_chainId') return { result: '0x' + (tweak.chainId ?? t.chainId).toString(16) };
@@ -84,7 +84,9 @@ test('the whole check matches the record against a chain that agrees with it', a
   const r = await verifyRun(trail, { rpc: stubChain(trail), abis });
   const refused = trail.steps.filter((s) => s.status === 'reverted').length;
   assert.equal(r.mismatch, 0, r.lines.filter((l) => l.startsWith('MISMATCH')).join('\n'));
-  assert.equal(r.match, 1 + trail.steps.length + refused + trail.states.length * 5);
+  // the chain id, every receipt, every refusal replayed, and every balance each snapshot holds (an attacker identity
+  // in the record adds a party)
+  assert.equal(r.match, 1 + trail.steps.length + refused + trail.states.reduce((a, st) => a + Object.keys(st.balances).length, 0));
   assert.ok(r.lines.every((l) => /^(MATCH   |MISMATCH) /.test(l)));
   assert.ok(r.lines.some((l) => /refusal .*reverts OverCap\(1000000, 10000000000\)/.test(l)));
 });

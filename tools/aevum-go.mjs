@@ -186,6 +186,8 @@ writeFileSync('receipts/aevum-verify.json', JSON.stringify(verify, null, 1) + '\
 console.log(`re-read from Aevum: ${verify.matched}/${verify.total} match${verify.predicted ? `; predicted addresses ${verify.predicted.matched}/${verify.predicted.total}` : ''}${verify.mismatches.length ? '; MISMATCHES: ' + JSON.stringify(verify.mismatches) : ''}`);
 writeFileSync('CLAIMS.md', fillClaims(readFileSync('CLAIMS.md', 'utf8'), trail, verify));
 writeFileSync('README.md', fillReadme(readFileSync('README.md', 'utf8'), trail, verify));
+// how the explorer itself shows each refusal, read now, so the page says what was seen there (not what the ABIs predict)
+node(['tools/explorer-decodes.mjs']);
 writeFileSync('index.html', buildPage());
 // the submission text is generated from the same record, so it can never describe an earlier run
 const { writeSubmission } = await import('./fill-submission.mjs');

@@ -1,54 +1,54 @@
 {
- "at": "2026-12-08T13:53:55.874Z",
+ "at": "2026-12-08T15:44:41.017Z",
  "chainId": 44005,
- "total": 33,
- "matched": 33,
+ "total": 36,
+ "matched": 36,
  "mismatches": [],
  "predicted": {
   "total": 5,
   "matched": 5,
-  "deployerNonce": 21,
+  "deployerNonce": 46,
   "misses": []
  },
  "ok": true,
  "explorer": {
-  "attempted": "2026-12-08T13:54:37.037Z",
+  "attempted": "2026-12-08T15:45:22.904Z",
   "compilerVersion": "v0.8.24+commit.e11b9ed9",
   "results": [
    {
     "contract": "AgentIdentityRegistry",
-    "address": "0xd2ce602b77180e872a25613d6d4cd32a3d2bf5ea",
+    "address": "0xaa57d3e047fabda00c23c8cfe6f488d4e74e638a",
     "ok": true,
     "detail": "source verified on the explorer",
-    "url": "https://explorer-test.qday.info/address/0xd2ce602b77180e872a25613d6d4cd32a3d2bf5ea?tab=contract"
+    "url": "https://explorer-test.qday.info/address/0xaa57d3e047fabda00c23c8cfe6f488d4e74e638a?tab=contract"
    },
    {
     "contract": "ValidationRegistry",
-    "address": "0x2550af8b043d4d0204ce47aebf215e40bea7cba0",
+    "address": "0xa3b76ff82dc00c51ef43e09bccb3c7e7c9f7246a",
     "ok": true,
     "detail": "source verified on the explorer",
-    "url": "https://explorer-test.qday.info/address/0x2550af8b043d4d0204ce47aebf215e40bea7cba0?tab=contract"
+    "url": "https://explorer-test.qday.info/address/0xa3b76ff82dc00c51ef43e09bccb3c7e7c9f7246a?tab=contract"
    },
    {
     "contract": "Fallmarket",
-    "address": "0x13053c3d4d10fb23e8b603af478c084fbcc93ff0",
+    "address": "0xfe4b5e270b483c77068e06b00a376b1233ac51bf",
     "ok": true,
     "detail": "source verified on the explorer",
-    "url": "https://explorer-test.qday.info/address/0x13053c3d4d10fb23e8b603af478c084fbcc93ff0?tab=contract"
+    "url": "https://explorer-test.qday.info/address/0xfe4b5e270b483c77068e06b00a376b1233ac51bf?tab=contract"
    },
    {
     "contract": "FulfilmentGate",
-    "address": "0xd82f95ae99075761dacea3068abe04d1c434d443",
+    "address": "0x76b0f028f97619c9f49256766b69fe5903101daf",
     "ok": true,
     "detail": "source verified on the explorer",
-    "url": "https://explorer-test.qday.info/address/0xd82f95ae99075761dacea3068abe04d1c434d443?tab=contract"
+    "url": "https://explorer-test.qday.info/address/0x76b0f028f97619c9f49256766b69fe5903101daf?tab=contract"
    },
    {
     "contract": "AgentAccount",
-    "address": "0xa8424dcf9c31a627284f1332be94d645e69b397e",
+    "address": "0x8f956c86a3604c752c2f985460866c6f7777483d",
     "ok": true,
     "detail": "source verified on the explorer",
-    "url": "https://explorer-test.qday.info/address/0xa8424dcf9c31a627284f1332be94d645e69b397e?tab=contract"
+    "url": "https://explorer-test.qday.info/address/0x8f956c86a3604c752c2f985460866c6f7777483d?tab=contract"
    }
   ]
  }

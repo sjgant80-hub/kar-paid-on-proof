@@ -18,6 +18,10 @@ export function loadFacts() {
   const abi = (n) => (existsSync(`artifacts/${n}.json`) ? readJSON(`artifacts/${n}.json`).abi : []);
   const facts = contractFacts(Object.fromEntries(FACT_CONTRACTS.map((n) => [n, abi(n)])));
   facts.selectors = Object.fromEntries(Object.entries(facts.errors).map(([n, sig]) => [n, toFunctionSelector(sig)]));
+  // how the explorer itself showed each refusal (tools/explorer-decodes.mjs), only when it was read for the run shown
+  const seen = existsSync('receipts/aevum-explorer.json') ? readJSON('receipts/aevum-explorer.json') : null;
+  const run = existsSync('runs/aevum.json') ? readJSON('runs/aevum.json') : null;
+  if (seen && run && seen.started === run.started) { facts.explorer = seen.decodes || {}; facts.explorerAt = seen.at; }
   return facts;
 }
 

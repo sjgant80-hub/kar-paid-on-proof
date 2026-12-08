@@ -1,8 +1,8 @@
 {
  "network": "QDay Aevum testnet",
  "chainId": 44005,
- "block": "5200848",
- "at": "2026-12-08T13:44:31.668Z",
+ "block": "5207807",
+ "at": "2026-12-08T15:42:09.525Z",
  "simulatedOnly": true,
  "ok": true,
  "rows": [
@@ -30,29 +30,29 @@
   },
   {
    "contract": "FulfilmentGate",
-   "gas": "1790066",
-   "runtimeBytes": 8021,
-   "artifactBytes": 8021,
+   "gas": "1825969",
+   "runtimeBytes": 8187,
+   "artifactBytes": 8187,
    "sizeMatches": true
   },
   {
    "contract": "AgentAccount",
-   "gas": "1392233",
-   "runtimeBytes": 6186,
-   "artifactBytes": 6186,
+   "gas": "1462468",
+   "runtimeBytes": 6512,
+   "artifactBytes": 6512,
    "sizeMatches": true
   }
  ],
- "deployGas": "6646617",
+ "deployGas": "6752755",
  "gasPriceWei": "1000000000",
- "deployCostTQDAY": "0.006646617",
+ "deployCostTQDAY": "0.006752755",
  "deployer": "0x622bfb7Ff057cE06DC50f38715d8Dd8291cdfCfa",
- "deployerNonce": 21,
+ "deployerNonce": 46,
  "predicted": {
-  "AgentIdentityRegistry": "0xd2Ce602B77180e872a25613D6d4Cd32a3d2Bf5EA",
-  "ValidationRegistry": "0x2550aF8b043d4D0204ce47aEbf215E40beA7CBa0",
-  "Fallmarket": "0x13053c3D4D10fB23e8B603af478c084fBcc93FF0",
-  "FulfilmentGate": "0xd82f95Ae99075761daCEA3068Abe04D1c434d443",
-  "AgentAccount": "0xA8424DcF9C31a627284f1332be94d645E69b397E"
+  "AgentIdentityRegistry": "0xaa57d3e047FabdA00c23C8CFe6f488D4E74e638A",
+  "ValidationRegistry": "0xA3B76Ff82dc00C51Ef43e09BCcB3c7e7c9F7246a",
+  "Fallmarket": "0xFE4B5e270B483c77068E06b00A376B1233aC51Bf",
+  "FulfilmentGate": "0x76b0f028F97619C9F49256766b69fe5903101DAF",
+  "AgentAccount": "0x8f956c86a3604C752C2F985460866c6f7777483d"
  }
 }

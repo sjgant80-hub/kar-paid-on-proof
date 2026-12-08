@@ -100,6 +100,13 @@ export function explorerShows(s, facts = {}) {
   const sigs = facts.errors || {};
   const sels = facts.selectors || {};
   const sig = sigs[e.name] || `${e.name}(…)`;
+  // what the explorer was seen to show (tools/explorer-decodes.mjs) beats what the ABIs predict
+  const seen = Object.hasOwn(facts.explorer || {}, String(s.hash || '').toLowerCase()) ? facts.explorer[String(s.hash).toLowerCase()] : undefined;
+  if (seen === e.name) return { kind: 'direct', shows: e.name, selector: sels[e.name] || null, measured: true, html: '' };
+  if (typeof seen === 'string') {
+    const explain = `the explorer shows it as <code>${esc(seen)}</code>, read from its own API; the chain's revert names <code>${esc(sig)}</code>.`;
+    return { kind: 'raw', shows: seen, selector: sels[e.name] || null, measured: true, explain, html: `On the explorer: ${explain}` };
+  }
   const via = s.error && s.error.via;
   if (via && typeof (via.args || [])[0] === 'string') {
     const bytes = String(via.args[0]);
@@ -222,7 +229,8 @@ export function explorerPromise(trail, facts = {}) {
   const refused = trail.steps.filter((s) => s.status === 'reverted');
   const shown = refused.map((s) => ({ s, x: explorerShows(s, facts) }));
   const odd = shown.filter((r) => r.x && r.x.kind !== 'direct');
-  if (!odd.length) return 'for each red one it names the refusal itself (the contract\'s error and its arguments), so you do not have to trust this page.';
+  const when = facts.explorerAt && shown.every((r) => r.x && r.x.measured) ? ` (read from the explorer's own API on ${esc(String(facts.explorerAt).slice(0, 10))})` : '';
+  if (!odd.length) return `for each red one it names the refusal itself (the contract's error and its arguments)${when}, so you do not have to trust this page.`;
   const n = refused.length - odd.length;
   return `for ${n} of the ${refused.length} red ones it names the refusal itself (the contract's error and its arguments). ${odd.map((r) => (r.x.kind === 'wrapped' ? `The ${esc(errOf(r.s).name)} one shows there as <code>${esc(r.x.shows)}</code>: ${r.x.explain}` : `For the ${esc(errOf(r.s).name)} one, ${r.x.explain}`)).join(' ')} So you do not have to trust this page for any of them.`;
 }

@@ -1,0 +1,14 @@
+{
+ "v": "kar-explorer-decodes/1",
+ "at": "2026-12-08T15:48:10.490Z",
+ "explorer": "https://explorer-test.qday.info",
+ "started": "2026-12-08T15:42:10.848Z",
+ "decodes": {
+  "0xd47cfdada0d1952caed73bab5b6517174def0903727011d1e8c0ce6442336922": "RecipientNotAllowed",
+  "0x896180b5c32b944cb0da1e2f0ebbe15dd34b5940728b5492a19c93445c6d4130": "OverCap",
+  "0xbfd496067b42e1fe6735d3687454009400fae3aa8378bdeef1ac50cb3e1c87dd": "ValidatorNotTrusted",
+  "0xd89ae7a302ff825e24dfc3c91176b2345f345c6c9dc2c9180b78a2bb27b81dc9": "WorkerNotTrusted",
+  "0xfe4f2743a463026be1ffbdb1a540d3c0dbf778fdc924300998ad86b85a006a0c": "NotValidated",
+  "0xb53ae3c27acc3ff26e6049a6a82d7b3933991a3011b9d17152b639db10b185e2": "SessionNotActive"
+ }
+}
